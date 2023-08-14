@@ -1,22 +1,8 @@
-#!/usr/bin/env snakemake
 
-import glob
+proteomes = config['proteomes']
+output_directory = config['output_directory']
 
-proteome_folder = '/work/microbiome/msingle/rossenzhao/vogdb211/esearch-21042023/proteins/'
-proteomes = [os.path.join(proteome_folder, p+'.faa') for p in [
-    # Claudivirus test set
-    'NC_031032.1',
-    'NC_031121.2',
-    'NC_049959.1',
-    'NC_049962.1',
-    'NC_049963.1',
-    'NC_049966.1',
-    'NC_055914.1',
-]]
-# proteomes = glob.glob(os.path.join(proteome_folder, '*.faa'))
-print("Found {} proteomes to process".format(len(proteomes)))
-
-output_directory = 'data_claudivirus'
+print("Found {} proteomes to process, writing to {}".format(len(proteomes), output_directory))
 
 total_threads = 64
 

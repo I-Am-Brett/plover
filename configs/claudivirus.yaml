@@ -1,0 +1,9 @@
+output_directory: output_claudivirus
+proteomes:
+  - tests/data/claudivirus/NC_031032.1.faa
+  - tests/data/claudivirus/NC_031121.2.faa
+  - tests/data/claudivirus/NC_049959.1.faa
+  - tests/data/claudivirus/NC_049962.1.faa
+  - tests/data/claudivirus/NC_049963.1.faa
+  - tests/data/claudivirus/NC_049966.1.faa
+  - tests/data/claudivirus/NC_055914.1.faa

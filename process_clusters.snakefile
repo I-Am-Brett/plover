@@ -1,6 +1,6 @@
 import glob
 
-output_directory = 'data_claudivirus'
+output_directory = config['output_directory']
 
 cluster_dir = f'{output_directory}/orthology_clusters'
 cluster_files = glob.glob(f'{cluster_dir}/*.faa')
