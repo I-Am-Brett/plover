@@ -119,9 +119,13 @@ if __name__ == '__main__':
 
     logging.info("Writing out clusters")
     for rep, members in rep_to_members.items():
-        with open(os.path.join(args.output_directory, rep + '.faa'), 'w') as out:
-            for member in members:
-                out.write('>' + member + '\n' + name_to_seq[member] + '\n')
+        num_unique_seqs = len(set([name_to_seq[member] for member in members]))
+        if num_unique_seqs < 4:
+            logging.warning("Cluster %s has only %d unique sequences, skipping", rep, num_unique_seqs)
+        else:
+            with open(os.path.join(args.output_directory, rep + '.faa'), 'w') as out:
+                for member in members:
+                    out.write('>' + member + '\n' + name_to_seq[member] + '\n')
 
     logging.info("Done")
 

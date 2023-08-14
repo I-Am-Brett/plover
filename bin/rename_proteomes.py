@@ -89,13 +89,15 @@ if __name__ == '__main__':
     for proteome in args.proteome_files:
         gene_id = 0
         genome = os.path.basename(proteome.split('.')[0])
-        if genome in genomes:
-            logging.error(f"Duplicate genome name {genome}")
+        # Use species names which do not contain underscores, so no speciesRax mapping file is required
+        genome_name = genome.replace('_','')
+        if genome_name in genomes:
+            logging.error(f"Duplicate genome name {genome_name}")
             sys.exit(1)
-        genomes.add(genome)
+        genomes.add(genome_name)
 
         with open(proteome) as proteome_file:
             for name, seq, qual in readfq(proteome_file):
                 gene_id += 1
-                print(f">{genome}~{gene_id}")
+                print(f">{genome_name}_{gene_id}")
                 print(seq)
