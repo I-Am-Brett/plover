@@ -1,0 +1,9 @@
+channels:
+  - conda-forge
+  - bioconda
+  - anaconda
+dependencies:
+  - pytaxonkit
+  - python
+  - biopython
+  - ipython
