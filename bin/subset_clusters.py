@@ -32,6 +32,7 @@ import logging
 import sys
 import os
 import heapq
+import networkx as nx
 
 sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path
 
@@ -136,7 +137,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
 
     parent_parser.add_argument('--cluster-fasta-files', help='cluster files', nargs='+', required=True)
-    # parent_parser.add_argument('--min-genes', help='Do the set cover problem this many times', type=int, required=True)
+    parent_parser.add_argument('--min-genes', help='Do the set cover problem this many times', type=int, required=True)
 
     args = parent_parser.parse_args()
 
@@ -182,20 +183,47 @@ if __name__ == '__main__':
 
     logging.info("Parent set has %d genome pairs" % len(parent_set_ids))
 
-    # The subsets are the pairwise combination of all genomes within each cluster
-    all_subsets = {}
-    for cluster_file, cluster in clusters.items():
-        subset = set()
-        for genome1 in cluster:
-            for genome2 in cluster:
-                if genome1 < genome2:
-                    subset.add(genome_pair_to_id[(genome1, genome2)])
-        all_subsets[cluster_file] = subset
+    # while minimum number of edge coverages is < args.min_genes
+    observed_min_genes = 0
+    all_chosen_genes = set()
 
-    logging.info("Found %d subsets" % len(all_subsets))
+    observed_count_graph = nx.Graph()
+    observed_count_graph = 
 
-    # Find the smallest set of cluster files that cover all sequences
-    chosens = greedy_set_cover(all_subsets.values(), parent_set_ids, pair_id_to_genome_ids, genome_ids_pair_to_id)
+    while observed_min_genes < args.min_genes:
+        # The subsets are the pairwise combination of all genomes within each cluster
+        all_subsets = {}
+        for cluster_file, cluster in clusters.items():
+            subset = set()
+            for genome1 in cluster:
+                for genome2 in cluster:
+                    if genome1 < genome2:
+                        subset.add(genome_pair_to_id[(genome1, genome2)])
+            all_subsets[cluster_file] = subset
+
+        logging.info("Found %d subsets" % len(all_subsets))
+
+        # Find the smallest set of cluster files that cover all sequences
+        chosens = greedy_set_cover(all_subsets.values(), parent_set_ids, pair_id_to_genome_ids, genome_ids_pair_to_id)
+        # chosens is a list of sets of genome pairs, we need the corresponding list of genes
+        chosen_genes = set()
+        for chosen in chosens:
+            possible_genes = [cluster_fasta_file for cluster_fasta_file, pairwise in all_subsets.items() if pairwise == chosen and cluster_fasta_file not in all_chosen_genes]
+            # take the first one, in the case or gene families chosen which
+            # cover the same set of genomes. It doesn't matter which we choose
+            # unless we start to choose genes based on how good the tree is
+            # likely to be or something.
+            chosen_genes.update(possible_genes[0])
+
+        # append chosen cluster fasta files to all_chosen_genes
+        all_chosen_genes.update(chosens)
+
+        # calculate the minimum number of edge coverages to determine if we need to do this again
+        # First add all the edges from each of the chosen subsets
+
+        for chosen in chosens:
+
+
 
     logging.info("Chose %d cluster files" % len(chosens))
     print('\n'.join([cluster_fasta_file for cluster_fasta_file, pairwise in all_subsets.items() if pairwise in chosens]))
