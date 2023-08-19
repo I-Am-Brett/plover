@@ -3,5 +3,5 @@ channels:
   - bioconda
   - anaconda
 dependencies:
-  - snakemake>=7.30.1
-  - mafft==7.520
+  - python
+  - networkx

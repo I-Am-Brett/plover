@@ -1,0 +1,11 @@
+channels:
+  - conda-forge
+  - bioconda
+  - anaconda
+  - ace-internal
+dependencies:
+  # - python=2.7
+  # - pip
+  # - pip:
+  #   - cogent==1.9
+  - tax2tree

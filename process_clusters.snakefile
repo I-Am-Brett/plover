@@ -4,29 +4,64 @@ output_directory = config['output_directory']
 
 cluster_dir = f'{output_directory}/orthology_clusters'
 cluster_files = glob.glob(f'{cluster_dir}/*.faa')
+# cluster_files = cluster_files[:3] #debug
 cluster_names = [os.path.basename(f) for f in cluster_files]
+
+clusters_by_size = {}
+# Small size clusters are so quick to calculate, that they should be chunked together
+# to avoid the overhead of running a bunch of small jobs.
+# This is a bit of a hack.
+print("Gathering cluster sizes...")
+small_cluster_sizes = {}
+current_small_cluster = 0
+for cluster in cluster_files:
+    size = os.path.getsize(cluster)
+    # print(cluster, size)
+    if size < 10*300: # roughly 10 seqs by 300 amino acids
+        # Do not put more than 100 clusters in any small cluster group
+        if current_small_cluster not in small_cluster_sizes:
+            small_cluster_sizes[current_small_cluster] = 0
+        if small_cluster_sizes[current_small_cluster] > 100:
+            current_small_cluster += 1
+            small_cluster_sizes[current_small_cluster] = 0
+        small_cluster_sizes[current_small_cluster] += 1
+        cluster_group = f'small{current_small_cluster}'
+    else:
+        cluster_group = os.path.basename(cluster)
+    clusters_by_size[cluster] = cluster_group
+    clusters_by_size[os.path.basename(cluster)] = cluster_group
+
+# print(clusters_by_size)
+print("Found {} clusters and {} groupings".format(len(cluster_files), len(set(clusters_by_size.values()))))
+
+# input function for align_clusters
+def get_unaligned_fasta_files_for_group(wildcards):
+    return [f'{output_directory}/orthology_clusters/{cluster}' for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]
 
 rule all:
     input:
-        # expand(f'{output_directory}/alignments/{cluster}.aln.done', cluster = cluster_names),
-        # expand(f'{output_directory}/gene_trees/{cluster}.aln.contree.done', cluster = cluster_names),
         f'{output_directory}/speciesrax.done',
 
 rule align_clusters:
     input:
-        cluster_fasta = f'{output_directory}/orthology_clusters/'+'{cluster}',
+        get_unaligned_fasta_files_for_group
     output:
-        aln = f'{output_directory}/alignments/'+'{cluster}.aln',
-        done = touch(f'{output_directory}/alignments/'+'{cluster}.aln.done'),
+        done = touch(f'{output_directory}/alignments_done/'+'{group}.done'),
     conda:
         "mafft-v7.520"
     threads: 4
+    resources:
+        mem_mb = 10000, # NC002667_55.faa which is 1200*500 seqs or so, takes >4GB, though most take <1GB
+        runtime = "1d",
     log:
-        'logs/alignments/{cluster}.log'
+        f'{output_directory}/'+'logs/alignments/{group}.log'
     benchmark:
-        'benchmarks/alignments/{cluster}.txt'
+        f'{output_directory}/'+'benchmarks/alignments/{group}.txt'
+    params:
+        output_directory = output_directory,
+        stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell:
-        'mafft-linsi --thread {threads} {input.cluster_fasta} > {output.aln} 2> {log}'
+        'mkdir -p {params.output_directory}/alignments && echo "{params.stubs}" |parallel -j1 mafft-linsi --thread {threads} {params.output_directory}/orthology_clusters/{{}} ">" {params.output_directory}/alignments/{{}}.aln 2> {log}'
         
 # rule gene_trees_mfp:
 #     input:
@@ -48,25 +83,31 @@ rule align_clusters:
         
 rule gene_trees_lg_g:
     input:
-        aln = f'{output_directory}/alignments/'+'{cluster}.aln',
+        f'{output_directory}/alignments_done/'+'{group}.done',
     output:
-        tree = f'{output_directory}/gene_trees_lg_g/'+'{cluster}.aln.contree',
-        done = touch(f'{output_directory}/gene_trees_lg_g/'+'{cluster}.aln.contree.done'),
+        touch(f'{output_directory}/gene_trees_lg_g_done/'+'{group}.done'),
     conda:
         "iqtree-v2.2.2.9"
     threads: 4
     resources:
         mem_mb = 8000,
         runtime = "1d",
-    retries: 3 # intended for checkpoint/resume, not actual fail. Not sure how to tell the difference.
+    retries: 3 # intended for checkpoint/resume, not actual fail. Not sure how to tell the difference. Won't work for the ultra-small group.
     log:
-        'logs/gene_trees/{cluster}.log'
+        f'{output_directory}/'+'logs/gene_trees_lg_g/{group}.log'
     benchmark:
-        'benchmarks/gene_trees_lg_g/{cluster}.txt'
+        f'{output_directory}/'+'benchmarks/gene_trees_lg_g/{group}.txt'
     params:
-        output_prefix = lambda wildcards, input, output: output.tree.replace('.contree', '')
+        output_directory = output_directory,
+        stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell:
-        'iqtree -st AA -s {input.aln} -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_prefix} > {log}'
+        'mkdir -p {params.output_directory}/gene_trees_lg_g/ && echo "{params.stubs}" |parallel -j1 iqtree -st AA -s {params.output_directory}/alignments/{{}}.aln -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/gene_trees_lg_g/{{}}.aln > {log}'
+
+rule gene_trees_done:
+    input:
+        expand(f'{output_directory}/gene_trees_lg_g_done/'+'{group}.done', group=set(clusters_by_size.values())),
+    output:
+        done = touch(f'{output_directory}/gene_trees_done.done'),
 
 rule generate_speciesrax_families:
     output:
@@ -76,22 +117,29 @@ rule generate_speciesrax_families:
         gene_trees_directory = f'{output_directory}/gene_trees_lg_g',
         clusters_exploded_directory = f'{output_directory}/orthology_clusters',
         mapping_files_directory = f'{output_directory}/mapping_files'
+    log:
+        f'{output_directory}/'+'logs/families_speciesrax.log'
     shell:
         'mkdir -p {params.mapping_files_directory} && bin/generate_speciesrax_families.py --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} --mapping-files-directory {params.mapping_files_directory} > {output.families}'
 
 rule species_rax:
     input:
         families = f'{output_directory}/families_speciesrax.txt',
-        gene_trees = expand(f'{output_directory}/gene_trees_lg_g/'+'{cluster}.aln.contree', cluster = cluster_names)
+        gene_trees_done = f'{output_directory}/gene_trees_done.done'
     output:
         done = touch(f'{output_directory}/speciesrax.done'),
         species_tree = f'{output_directory}/speciesrax/species_trees/inferred_species_tree.newick',
     threads: 64 # no idea how long it takes
+    resources:
+        mem_mb = 8000, # no idea how long it takes
+        runtime = "1d",
     params:
         prefix = lambda wildcards, input, output: output.species_tree.replace('/species_trees/inferred_species_tree.newick', '')
+    benchmark:
+        f'{output_directory}/'+'benchmarks/speciesrax.txt'
     conda:
         "generax-v2.0.4"
     log:
-        'logs/speciesrax.log'
+        f'{output_directory}/'+'logs/speciesrax.log'
     shell:
         'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'

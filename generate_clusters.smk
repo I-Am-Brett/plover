@@ -8,7 +8,8 @@ total_threads = 64
 
 rule all:
     input:
-        f'{output_directory}/orthology_cluster_seqs.done'
+        f'{output_directory}/done/reduce_cluster_count_softlink.done'
+        # f'{output_directory}/orthology_cluster_seqs.done'
 
 rule rename_and_concatenate_proteomes:
     input:
@@ -19,7 +20,7 @@ rule rename_and_concatenate_proteomes:
     params:
         space_sep = lambda wildcards, input, output, threads: ' '.join(input)
     log:
-        'logs/rename_and_concatenate_proteomes.log'
+        f'{output_directory}/'+'logs/rename_and_concatenate_proteomes.log'
     conda:
         "mybase" # probably not necessary any more
     shell:
@@ -39,7 +40,7 @@ rule orthology_cluster:
     conda:
         "mmseqs2-v14.7e284"
     log:
-        'logs/orthology_cluster.log'
+        f'{output_directory}/'+'logs/orthology_cluster.log'
     shell:
         'mmseqs easy-cluster --cluster-mode 1 {input} {params.output_prefix} tmp --threads {threads} &> {log}'
 
@@ -48,12 +49,38 @@ rule explode_cluster_seqs:
         proteomes=f'{output_directory}/proteomes.fasta',
         clusters=f'{output_directory}/orthology_cluster.tsv'
     output:
-        cluster_dir=directory(f'{output_directory}/orthology_clusters'),
+        cluster_dir=directory(f'{output_directory}/orthology_clusters_before_reduction'),
         done=touch(f'{output_directory}/orthology_cluster_seqs.done'),
     conda:
         "mybase"
     shell:
         'mkdir -p {output.cluster_dir} && bin/explode_clusters.py --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}'
 
+rule reduce_cluster_count_choosing:
+    input:
+        done=f'{output_directory}/orthology_cluster_seqs.done',
+    output:
+        chosen_paths=f'{output_directory}/orthology_clusters_subset',
+        done=touch(f'{output_directory}/done/reduce_cluster_count_choice.done'),
+    conda:
+        "mybase"
+    log:
+        f'{output_directory}/'+'logs/reduce_cluster_count_choice.log'
+    params:
+        cluster_dir = f'{output_directory}/orthology_clusters_before_reduction',
+    shell:
+        'bin/subset_clusters.py --cluster-fasta-files {params.cluster_dir}/* > {output.chosen_paths} 2> {log}'
+
+rule reduce_cluster_count_softlink:
+    input:
+        chosen_paths=f'{output_directory}/orthology_clusters_subset',
+        done=f'{output_directory}/orthology_cluster_seqs.done',
+    output:
+        cluster_dir=directory(f'{output_directory}/orthology_clusters'),
+        done=touch(f'{output_directory}/done/reduce_cluster_count_softlink.done'),
+    conda:
+        "mybase"
+    shell:
+        'mkdir -p {output.cluster_dir} && cat {input.chosen_paths} |parallel ln -nsf ../../{{}} {output.cluster_dir}/'
 
 
