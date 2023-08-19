@@ -32,7 +32,6 @@ import logging
 import sys
 import os
 import heapq
-import networkx as nx
 
 sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path
 
@@ -84,7 +83,7 @@ def greedy_set_cover(subsets, parent_set, pair_id_to_genome_ids, genome_pair_to_
     results = []
     result_set = set()
     while result_set < parent_set:
-        logging.info('len of result_set is {0}'.format(len(result_set)))
+        logging.info('set_cover: len of result_set is {0}'.format(len(result_set)))
         best = []
         unused = []
         while heap:
@@ -106,7 +105,7 @@ def greedy_set_cover(subsets, parent_set, pair_id_to_genome_ids, genome_pair_to_
                 unused.append(best)
                 best = [score, count, s]
         add_set = best[2]
-        logging.info('len of add_set is {0} score was {1}'.format(len(add_set), best[0]))
+        logging.info('set_cover: len of add_set is {0} score was {1}'.format(len(add_set), best[0]))
         results.append(add_set)
 
         # The result_set is the pairwise combination of genomes in the results,
@@ -123,7 +122,7 @@ def greedy_set_cover(subsets, parent_set, pair_id_to_genome_ids, genome_pair_to_
             for genome2_id in genomes_in_set:
                 if genome1_id < genome2_id:
                     result_set.add(genome_pair_to_id[(genome1_id, genome2_id)])
-        logging.info("result_set now has %d genome pairs" % len(result_set))
+        logging.info("set_cover: result_set now has %d genome pairs" % len(result_set))
 
         # subsets that were not the best get put back on the heap for next time.
         while unused:
@@ -137,7 +136,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
 
     parent_parser.add_argument('--cluster-fasta-files', help='cluster files', nargs='+', required=True)
-    parent_parser.add_argument('--min-genes', help='Do the set cover problem this many times', type=int, required=True)
+    parent_parser.add_argument('--min-genes', help='Do the set cover problem this many times, ensuring that there is at least this many genes linking the entire set of genomes', type=int, required=True)
 
     args = parent_parser.parse_args()
 
@@ -156,6 +155,9 @@ if __name__ == '__main__':
         logging.debug("Reading %s" % cluster_fasta_file)
         with open(cluster_fasta_file) as f:
             clusters[cluster_fasta_file] = set([name.split('_')[0] for name, seq, qual in readfq(f)])
+    
+    # Save a copy for reporting at the end
+    original_clusters = clusters.copy()
 
     # Find the smallest set of cluster files that cover all sequences
     # This is a set cover problem, which is NP-hard, so we use a greedy algorithm
@@ -183,14 +185,11 @@ if __name__ == '__main__':
 
     logging.info("Parent set has %d genome pairs" % len(parent_set_ids))
 
-    # while minimum number of edge coverages is < args.min_genes
-    observed_min_genes = 0
     all_chosen_genes = set()
 
-    observed_count_graph = nx.Graph()
-    observed_count_graph = 
-
-    while observed_min_genes < args.min_genes:
+    # while minimum number of edge coverages is < args.min_genes
+    for i in range(args.min_genes):
+        iteration = i + 1
         # The subsets are the pairwise combination of all genomes within each cluster
         all_subsets = {}
         for cluster_file, cluster in clusters.items():
@@ -201,29 +200,32 @@ if __name__ == '__main__':
                         subset.add(genome_pair_to_id[(genome1, genome2)])
             all_subsets[cluster_file] = subset
 
-        logging.info("Found %d subsets" % len(all_subsets))
+        logging.info("Found %d subsets to choose from" % len(all_subsets))
 
         # Find the smallest set of cluster files that cover all sequences
         chosens = greedy_set_cover(all_subsets.values(), parent_set_ids, pair_id_to_genome_ids, genome_ids_pair_to_id)
+        logging.info("In set cover #%d, chose %d gene(s)" % (iteration, len(chosens)))
         # chosens is a list of sets of genome pairs, we need the corresponding list of genes
-        chosen_genes = set()
         for chosen in chosens:
             possible_genes = [cluster_fasta_file for cluster_fasta_file, pairwise in all_subsets.items() if pairwise == chosen and cluster_fasta_file not in all_chosen_genes]
             # take the first one, in the case or gene families chosen which
             # cover the same set of genomes. It doesn't matter which we choose
             # unless we start to choose genes based on how good the tree is
             # likely to be or something.
-            chosen_genes.update(possible_genes[0])
+            all_chosen_genes.add(possible_genes[0])
 
-        # append chosen cluster fasta files to all_chosen_genes
-        all_chosen_genes.update(chosens)
+            # Remove the chosen cluster from the clusters list, as we don't want
+            # to choose it again
+            clusters.pop(possible_genes[0])
 
-        # calculate the minimum number of edge coverages to determine if we need to do this again
-        # First add all the edges from each of the chosen subsets
-
-        for chosen in chosens:
-
-
-
-    logging.info("Chose %d cluster files" % len(chosens))
-    print('\n'.join([cluster_fasta_file for cluster_fasta_file, pairwise in all_subsets.items() if pairwise in chosens]))
+    logging.info("Chose %d cluster files" % len(all_chosen_genes))
+    genome_copies = {}
+    for cluster_fasta_file in all_chosen_genes:
+        for genome in original_clusters[cluster_fasta_file]:
+            genome_copies[genome] = genome_copies.get(genome, 0) + 1
+    logging.info("Min genome coverage was {}, Max genome coverage was {}, average was {:.1f}".format(
+        min(genome_copies.values()),
+        max(genome_copies.values()),
+        sum(genome_copies.values()) / len(genome_copies.values())
+    ))
+    print('\n'.join(all_chosen_genes))
