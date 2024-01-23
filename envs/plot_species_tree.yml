@@ -1,0 +1,11 @@
+channels:
+  - conda-forge
+  - bioconda
+  - anaconda
+dependencies:
+  - python
+  - polars
+  - ete3
+  - seaborn
+  - jupyterlab
+  - nbconvert
