@@ -1,16 +1,21 @@
 output_directory = config['output_directory']
 outgroup_taxon = config['outgroup_taxon']
 
+trees = ['inferred_species_tree.newick', 'starting_species_tree.newick']
+
+wildcard_constraints:
+    tree = r'(inferred_species_tree.newick|starting_species_tree.newick)'
+
 rule all:
     input:
-        f'{output_directory}/rerooted_tax2tree.tree',
+        expand(f'{output_directory}'+'/tax2tree/{tree}', tree=trees)
 
 rule reroot:
     input:
         taxonomy='taxonomies',
-        tree = f'{output_directory}/speciesrax/species_trees/inferred_species_tree.newick',
+        tree = f'{output_directory}'+'/speciesrax/species_trees/{tree}',
     output:
-        tree = f'{output_directory}/rerooted.nwk'
+        tree = f'{output_directory}'+'/rerooted/{tree}'
     conda:
         "envs/reroot.yml"
     params:
@@ -22,13 +27,15 @@ rule reroot:
 rule tax2tree:
     input:
         map=f'{output_directory}/taxonomy_for_tax2tree.tsv',
-        species_tree=f'{output_directory}/rerooted.nwk',
+        species_tree=f'{output_directory}'+'/rerooted/{tree}',
     output:
-        tree=f'{output_directory}/rerooted_tax2tree.tree',
+        tree=f'{output_directory}'+'/tax2tree/{tree}',
+        tree_no_numbers = f'{output_directory}'+'/tax2tree/{tree}.no_numbers'
     conda:
         "envs/tax2tree.yml"
     shell:
-        "t2t decorate --consensus-map {input.map} -o {output.tree} -t {input.species_tree}"
+        "t2t decorate --consensus-map {input.map} -o {output.tree} -t {input.species_tree} && " \
+        "t2t decorate --consensus-map {input.map} -o {output.tree_no_numbers} -t {input.species_tree} --no-suffix"
 
 # rule assess_taxonomic_consistency:
 #     input:

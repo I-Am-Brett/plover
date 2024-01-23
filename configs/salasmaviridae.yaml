@@ -1,5 +1,6 @@
 output_directory: output_salasmaviridae
 outgroup_taxon: Claudivirus
+min_genes: 4
 proteomes:
   - /work/microbiome/msingle/rossenzhao/vogdb211/esearch-21042023/proteins/NC_001423.1.faa
   - /work/microbiome/msingle/rossenzhao/vogdb211/esearch-21042023/proteins/NC_001825.1.faa

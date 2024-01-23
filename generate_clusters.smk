@@ -1,10 +1,9 @@
 
 proteomes = config['proteomes']
 output_directory = config['output_directory']
+min_genes = config['min_genes']
 
 print("Found {} proteomes to process, writing to {}".format(len(proteomes), output_directory))
-
-total_threads = 64
 
 rule all:
     input:
@@ -34,7 +33,7 @@ rule orthology_cluster:
         clusters=f'{output_directory}/orthology_cluster.tsv',
         done=touch(f'{output_directory}/orthology_clusters.tsv.done'),
     threads:
-        total_threads
+        workflow.cores
     params:
         output_prefix = lambda wildcards, input, output, threads: output.clusters.replace('_cluster.tsv','')
     conda:
@@ -63,13 +62,14 @@ rule reduce_cluster_count_choosing:
         chosen_paths=f'{output_directory}/orthology_clusters_subset',
         done=touch(f'{output_directory}/done/reduce_cluster_count_choice.done'),
     conda:
-        "mybase"
+        "envs/subset_clusters.yml"
     log:
         f'{output_directory}/'+'logs/reduce_cluster_count_choice.log'
     params:
         cluster_dir = f'{output_directory}/orthology_clusters_before_reduction',
+        min_genes = min_genes,
     shell:
-        'bin/subset_clusters.py --cluster-fasta-files {params.cluster_dir}/* > {output.chosen_paths} 2> {log}'
+        'bin/subset_clusters.py --cluster-fasta-files {params.cluster_dir}/* --min-genes {params.min_genes} > {output.chosen_paths} 2> {log}'
 
 rule reduce_cluster_count_softlink:
     input:

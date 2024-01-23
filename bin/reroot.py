@@ -75,8 +75,13 @@ if __name__ == '__main__':
     # Read the tree
     tree = dendropy.Tree.get(path=args.tree, schema="newick")
 
+    leaf_names = [l.taxon.label for l in tree.leaf_nodes() if l.taxon.label in rerooting_leaves]
+    logging.info("Found %d entries in the tree to reroot from" % len(leaf_names))
+    if len(leaf_names) == 0:
+        raise Exception("No leaves found in the tree to reroot from, did you specify a good taxon?")
+
     # Get MRCA of all rerooting leaves
-    mrca = tree.mrca(taxon_labels=rerooting_leaves)
+    mrca = tree.mrca(taxon_labels=leaf_names)
 
     # Check that the MRCA is not the root, otherwise croak - deal with this later
     if mrca == tree.seed_node:

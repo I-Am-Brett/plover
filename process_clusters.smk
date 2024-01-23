@@ -31,6 +31,9 @@ for cluster in cluster_files:
     clusters_by_size[cluster] = cluster_group
     clusters_by_size[os.path.basename(cluster)] = cluster_group
 
+# print('\n'.join([c for c, g in clusters_by_size.items() if clusters_by_size[c] == 'small0']))
+# sys.exit(1)
+
 # print(clusters_by_size)
 print("Found {} clusters and {} groupings".format(len(cluster_files), len(set(clusters_by_size.values()))))
 
@@ -105,7 +108,7 @@ rule gene_trees_lg_g:
     params:
         output_directory = output_directory,
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
-    shell:
+    shell: # This can be a bit annoying. IQTREE fails with non-zero exitstatus when there's a finished tree file, but it's not actually an error.
         'mkdir -p {params.output_directory}/gene_trees_lg_g/ && echo "{params.stubs}" |parallel -j1 iqtree -st AA -s {params.output_directory}/bmge/{{}}.bmge.faa -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/gene_trees_lg_g/{{}}.aln &> {log}'
 
 rule gene_trees_done:
@@ -124,6 +127,9 @@ rule generate_speciesrax_families:
         mapping_files_directory = f'{output_directory}/mapping_files'
     log:
         f'{output_directory}/'+'logs/families_speciesrax.log'
+    resources:
+        mem_mb = 1000,
+        runtime = "1h",
     shell:
         'mkdir -p {params.mapping_files_directory} && bin/generate_speciesrax_families.py --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} --mapping-files-directory {params.mapping_files_directory} > {output.families}'
 
@@ -134,10 +140,11 @@ rule species_rax:
     output:
         done = touch(f'{output_directory}/speciesrax.done'),
         species_tree = f'{output_directory}/speciesrax/species_trees/inferred_species_tree.newick',
-    threads: 128 #64 # no idea how long it takes
+    threads: 64
     resources:
-        mem_mb = 16000, #8000, # no idea how long it takes. Never seen fail on 8GB.
-        runtime = "1w", # can be an underestimate I think. Still getting a feel for this.
+        queue = 'microbiome',
+        mem_mb = 500_000, #256_000, # family derep (~1100 species) used 153GB max_vms, but only max_rss 24GB.
+        runtime = "2w", # Still getting a feel for this.
     params:
         prefix = lambda wildcards, input, output: output.species_tree.replace('/species_trees/inferred_species_tree.newick', '')
     benchmark:
@@ -156,6 +163,9 @@ rule prep_for_tax2tree:
         tsv=f'{output_directory}/taxonomy_for_tax2tree.tsv'
     conda:
         "mybase"
+    resources:
+        mem_mb = 1000,
+        runtime = "1h",
     params:
         middle = f'{output_directory}/for_prep_for_tax2tree'
     shell:
@@ -169,6 +179,9 @@ rule tax2tree:
         tree=f'{output_directory}/tax2tree.tree',
     conda:
         "envs/tax2tree.yml"
+    resources:
+        mem_mb = 1000,
+        runtime = "1h",
     shell:
         "t2t decorate --consensus-map {input.map} -o {output.tree} -t {input.species_tree}"
         

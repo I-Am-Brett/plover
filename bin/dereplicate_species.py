@@ -44,6 +44,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--taxonomy', help='2 column <ID><tab><taxonomy> with 7 level taxonomy', required=True)
     # level
     parent_parser.add_argument('--level', help='dereplication level (1 letter)', required=True)
+    parent_parser.add_argument('--num-per-level', help='choose this many reps for each dereplication level', required=True, default=1, type=int)
 
     args = parent_parser.parse_args()
 
@@ -66,10 +67,7 @@ if __name__ == '__main__':
     taxonomies = taxonomies.with_columns(
         pl.col('taxonomy').str.split(';').list.get(dereplication_index).alias('dereplication_taxon')
     )
-    derep = taxonomies.groupby('dereplication_taxon').agg([
-        pl.first('id').alias('id'),
-        pl.first('taxonomy').alias('taxonomy')
-    ])
+    derep = taxonomies.groupby('dereplication_taxon').head(args.num_per_level)
 
     # Print the dereplicated entries
     derep.select(['id','taxonomy']).write_csv('/dev/stdout', separator='\t', has_header=False)

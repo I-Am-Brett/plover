@@ -6,3 +6,4 @@ dependencies:
   - python
   - dendropy
   - polars
+  - ipython

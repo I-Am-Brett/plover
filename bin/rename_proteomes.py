@@ -88,7 +88,7 @@ if __name__ == '__main__':
     genomes = set()
     for proteome in args.proteome_files:
         gene_id = 0
-        genome = os.path.basename(proteome.split('.')[0])
+        genome = os.path.basename(proteome).split('.')[0]
         # Use species names which do not contain underscores, so no speciesRax mapping file is required
         genome_name = genome.replace('_','')
         if genome_name in genomes:
