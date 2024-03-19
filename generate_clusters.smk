@@ -1,7 +1,13 @@
-
+# Assign config variables
 proteomes = config['proteomes']
 output_directory = config['output_directory']
 min_genes = config['min_genes']
+
+# Get relative script directories from workflow location
+snakemake_dir = f'{workflow.basedir}/bin'
+rename_proteomes = f'{snakemake_dir}/rename_proteomes.py'
+explode_clusters = f'{snakemake_dir}/explode_clusters.py'
+subset_clusters = f'{snakemake_dir}/subset_clusters.py'
 
 print("Found {} proteomes to process, writing to {}".format(len(proteomes), output_directory))
 
@@ -24,7 +30,7 @@ rule rename_and_concatenate_proteomes:
         "mybase" # probably not necessary any more
     shell:
         # Necessary at least because phanotate makes some duplicate names?
-        'bin/rename_proteomes.py --proteome-files {params.space_sep} > {output.fasta} 2> {log}'
+        '{rename_proteomes} --proteome-files {params.space_sep} > {output.fasta} 2> {log}'
 
 rule orthology_cluster:
     input:
@@ -53,7 +59,7 @@ rule explode_cluster_seqs:
     conda:
         "mybase"
     shell:
-        'mkdir -p {output.cluster_dir} && bin/explode_clusters.py --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}'
+        'mkdir -p {output.cluster_dir} && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}'
 
 rule reduce_cluster_count_choosing:
     input:
@@ -69,7 +75,7 @@ rule reduce_cluster_count_choosing:
         cluster_dir = f'{output_directory}/orthology_clusters_before_reduction',
         min_genes = min_genes,
     shell:
-        'bin/subset_clusters.py --cluster-fasta-files {params.cluster_dir}/* --min-genes {params.min_genes} > {output.chosen_paths} 2> {log}'
+        '{subset_clusters} --cluster-fasta-files {params.cluster_dir}/* --min-genes {params.min_genes} > {output.chosen_paths} 2> {log}'
 
 rule reduce_cluster_count_softlink:
     input:
@@ -81,6 +87,6 @@ rule reduce_cluster_count_softlink:
     conda:
         "mybase"
     shell:
-        'mkdir -p {output.cluster_dir} && cat {input.chosen_paths} |parallel ln -nsf ../../{{}} {output.cluster_dir}/'
+        'mkdir -p {output.cluster_dir} && cat {input.chosen_paths} |parallel ln -nsf {{}} {output.cluster_dir}/'
 
 

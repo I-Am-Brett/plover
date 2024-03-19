@@ -1,4 +1,5 @@
 output_directory: output_claudivirus
+min_genes: 6
 proteomes:
   - tests/data/claudivirus/NC_031032.1.faa
   - tests/data/claudivirus/NC_031121.2.faa

@@ -1,6 +1,11 @@
 output_directory = config['output_directory']
 outgroup_taxon = config['outgroup_taxon']
 
+# Get relative script directories from workflow location
+snakemake_dir = f'{workflow.basedir}/bin'
+reroot = f'{snakemake_dir}/reroot.py'
+taxonomies = f'{workflow.basedir}/taxonomies'
+
 trees = ['inferred_species_tree.newick', 'starting_species_tree.newick']
 
 wildcard_constraints:
@@ -12,7 +17,7 @@ rule all:
 
 rule reroot:
     input:
-        taxonomy='taxonomies',
+        taxonomy={taxonomies},
         tree = f'{output_directory}'+'/speciesrax/species_trees/{tree}',
     output:
         tree = f'{output_directory}'+'/rerooted/{tree}'
@@ -22,7 +27,7 @@ rule reroot:
         middle = f'{output_directory}/for_reroot',
         outgroup_taxon = outgroup_taxon
     shell:
-        'cut -f1,3 {input.taxonomy} > {params.middle} && bin/reroot.py --taxonomy {params.middle} --tree {input.tree} --outgroup-taxon {params.outgroup_taxon} --output-tree {output.tree}'
+        'cut -f1,3 {input.taxonomy} > {params.middle} && {reroot} --taxonomy {params.middle} --tree {input.tree} --outgroup-taxon {params.outgroup_taxon} --output-tree {output.tree}'
 
 rule tax2tree:
     input:

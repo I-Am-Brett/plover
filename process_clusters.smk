@@ -2,6 +2,13 @@ import glob
 
 output_directory = config['output_directory']
 
+# Get relative script directories from workflow location
+snakemake_dir = f'{workflow.basedir}/bin'
+generate_speciesrax_families = f'{snakemake_dir}/generate_speciesrax_families.py'
+prep_for_tax2tree = f'{snakemake_dir}/prep_for_tax2tree.py'
+taxonomies = f'{workflow.basedir}/taxonomies'
+
+#Clustering
 cluster_dir = f'{output_directory}/orthology_clusters'
 cluster_files = glob.glob(f'{cluster_dir}/*.faa')
 # cluster_files = cluster_files[:3] #debug
@@ -131,7 +138,7 @@ rule generate_speciesrax_families:
         mem_mb = 1000,
         runtime = "1h",
     shell:
-        'mkdir -p {params.mapping_files_directory} && bin/generate_speciesrax_families.py --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} --mapping-files-directory {params.mapping_files_directory} > {output.families}'
+        'mkdir -p {params.mapping_files_directory} && {generate_speciesrax_families} --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} --mapping-files-directory {params.mapping_files_directory} > {output.families}'
 
 rule species_rax:
     input:
@@ -140,7 +147,7 @@ rule species_rax:
     output:
         done = touch(f'{output_directory}/speciesrax.done'),
         species_tree = f'{output_directory}/speciesrax/species_trees/inferred_species_tree.newick',
-    threads: 64
+    threads: 8
     resources:
         queue = 'microbiome',
         mem_mb = 500_000, #256_000, # family derep (~1100 species) used 153GB max_vms, but only max_rss 24GB.
@@ -158,7 +165,7 @@ rule species_rax:
 
 rule prep_for_tax2tree:
     input:
-        'taxonomies'
+        {taxonomies}
     output:
         tsv=f'{output_directory}/taxonomy_for_tax2tree.tsv'
     conda:
@@ -169,7 +176,7 @@ rule prep_for_tax2tree:
     params:
         middle = f'{output_directory}/for_prep_for_tax2tree'
     shell:
-        "cut -f1,3 {input} > {params.middle} && ./bin/prep_for_tax2tree.py --input {params.middle} > {output.tsv}"
+        "cut -f1,3 {input} > {params.middle} && {prep_for_tax2tree} --input {params.middle} > {output.tsv}"
 
 rule tax2tree:
     input:
