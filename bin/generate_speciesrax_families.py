@@ -75,7 +75,7 @@ if __name__ == '__main__':
     # --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} --mapping-files-directory {params.mapping_files_directory}
     parent_parser.add_argument('--gene-trees-directory', help='Directory containing gene trees', required=True)
     parent_parser.add_argument('--clusters-exploded-directory', help='Directory containing exploded clusters', required=True)
-    parent_parser.add_argument('--mapping-files-directory', help='Directory containing mapping files', required=True)
+#    parent_parser.add_argument('--mapping-files-directory', help='Directory containing mapping files', required=True)
 
     args = parent_parser.parse_args()
 

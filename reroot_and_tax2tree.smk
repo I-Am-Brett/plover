@@ -1,5 +1,6 @@
 output_directory = config['output_directory']
 outgroup_taxon = config['outgroup_taxon']
+print(outgroup_taxon)
 
 # Get relative script directories from workflow location
 snakemake_dir = f'{workflow.basedir}/bin'
@@ -13,29 +14,29 @@ wildcard_constraints:
 
 rule all:
     input:
-        expand(f'{output_directory}'+'/tax2tree/{tree}', tree=trees)
+        expand(f'{output_directory}'+'/14_tax2tree/{tree}', tree=trees)
 
 rule reroot:
     input:
         taxonomy={taxonomies},
-        tree = f'{output_directory}'+'/speciesrax/species_trees/{tree}',
+        tree = f'{output_directory}'+'/10_speciesrax/species_trees/{tree}',
     output:
-        tree = f'{output_directory}'+'/rerooted/{tree}'
+        tree = f'{output_directory}'+'/13_rerooted/{tree}'
     conda:
         "envs/reroot.yml"
     params:
-        middle = f'{output_directory}/for_reroot',
+        middle = f'{output_directory}/13_rerooted/for_reroot',
         outgroup_taxon = outgroup_taxon
     shell:
         'cut -f1,3 {input.taxonomy} > {params.middle} && {reroot} --taxonomy {params.middle} --tree {input.tree} --outgroup-taxon {params.outgroup_taxon} --output-tree {output.tree}'
 
 rule tax2tree:
     input:
-        map=f'{output_directory}/taxonomy_for_tax2tree.tsv',
-        species_tree=f'{output_directory}'+'/rerooted/{tree}',
+        map=f'{output_directory}/11_taxonomy_for_tax2tree.tsv',
+        species_tree=f'{output_directory}'+'/13_rerooted/{tree}',
     output:
-        tree=f'{output_directory}'+'/tax2tree/{tree}',
-        tree_no_numbers = f'{output_directory}'+'/tax2tree/{tree}.no_numbers'
+        tree=f'{output_directory}'+'/14_tax2tree/{tree}',
+        tree_no_numbers = f'{output_directory}'+'/14_tax2tree/{tree}.no_numbers'
     conda:
         "envs/tax2tree.yml"
     shell:

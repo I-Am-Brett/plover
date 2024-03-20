@@ -9,7 +9,7 @@ prep_for_tax2tree = f'{snakemake_dir}/prep_for_tax2tree.py'
 taxonomies = f'{workflow.basedir}/taxonomies'
 
 #Clustering
-cluster_dir = f'{output_directory}/orthology_clusters'
+cluster_dir = f'{output_directory}/5_orthology_clusters'
 cluster_files = glob.glob(f'{cluster_dir}/*.faa')
 # cluster_files = cluster_files[:3] #debug
 cluster_names = [os.path.basename(f) for f in cluster_files]
@@ -46,18 +46,18 @@ print("Found {} clusters and {} groupings".format(len(cluster_files), len(set(cl
 
 # input function for align_clusters
 def get_unaligned_fasta_files_for_group(wildcards):
-    return [f'{output_directory}/orthology_clusters/{cluster}' for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]
+    return [f'{output_directory}/5_orthology_clusters/{cluster}' for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]
 
 rule all:
     input:
         # f'{output_directory}/speciesrax.done',
-        f'{output_directory}/tax2tree.tree'
+        f'{output_directory}/12_tax2tree.tree'
 
 rule align_clusters:
     input:
         get_unaligned_fasta_files_for_group
     output:
-        done = touch(f'{output_directory}/alignments_done/'+'{group}.done'),
+        done = touch(f'{output_directory}/done/6_alignments_done/'+'{group}.done'),
     conda:
         "mafft-v7.520"
     threads: 4
@@ -65,42 +65,42 @@ rule align_clusters:
         mem_mb = 10000, # NC002667_55.faa which is 1200*500 seqs or so, takes >4GB, though most take <1GB
         runtime = "1d",
     log:
-        f'{output_directory}/'+'logs/alignments/{group}.log'
+        f'{output_directory}/'+'logs/6_alignments/{group}.log'
     benchmark:
-        f'{output_directory}/'+'benchmarks/alignments/{group}.txt'
+        f'{output_directory}/'+'benchmarks/6_alignments/{group}.txt'
     params:
         output_directory = output_directory,
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell:
-        'mkdir -p {params.output_directory}/alignments && echo "{params.stubs}" |parallel -j1 mafft-linsi --thread {threads} {params.output_directory}/orthology_clusters/{{}} ">" {params.output_directory}/alignments/{{}}.aln 2> {log}'
+        'mkdir -p {params.output_directory}/6_alignments && echo "{params.stubs}" |parallel -j1 mafft-linsi --thread {threads} {params.output_directory}/5_orthology_clusters/{{}} ">" {params.output_directory}/6_alignments/{{}}.aln 2> {log}'
         
 #     shell:
 #         'iqtree -st AA -s {input.aln} -nt {threads} -m MFP -bb 1000 -alrt 1000 -pre {params.output_prefix} > {log} && touch {output.done}'
 
 rule bmge:
     input:
-        f'{output_directory}/alignments_done/'+'{group}.done',
+        f'{output_directory}/done/6_alignments_done/'+'{group}.done',
     output:
-        touch(f'{output_directory}/bmge_done/'+'{group}.done'),
+        touch(f'{output_directory}/done/7_bmge_done/'+'{group}.done'),
     conda:
         "bmge-v1.12"
     resources:
         runtime = "1d",
     log:
-        f'{output_directory}/'+'logs/bmge/{group}.log'
+        f'{output_directory}/'+'logs/7_bmge/{group}.log'
     benchmark:
-        f'{output_directory}/'+'benchmarks/bmge/{group}.txt'
+        f'{output_directory}/'+'benchmarks/7_bmge/{group}.txt'
     params:
         output_directory = output_directory,
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell:
-        'mkdir -p {params.output_directory}/bmge/ && echo "{params.stubs}" |parallel -j1 bmge -i {params.output_directory}/alignments/{{}}.aln -of {params.output_directory}/bmge/{{}}.bmge.faa -t AA -m BLOSUM30 &> {log}'
+        'mkdir -p {params.output_directory}/7_bmge/ && echo "{params.stubs}" |parallel -j1 bmge -i {params.output_directory}/6_alignments/{{}}.aln -of {params.output_directory}/7_bmge/{{}}.bmge.faa -t AA -m BLOSUM30 &> {log}'
         
 rule gene_trees_lg_g:
     input:
-        f'{output_directory}/bmge_done/'+'{group}.done',
+        f'{output_directory}/done/7_bmge_done/'+'{group}.done',
     output:
-        touch(f'{output_directory}/gene_trees_lg_g_done/'+'{group}.done'),
+        touch(f'{output_directory}/done/8_gene_trees_lg_g_done/'+'{group}.done'),
     conda:
         "iqtree-v2.2.2.9"
     threads: 4
@@ -109,44 +109,43 @@ rule gene_trees_lg_g:
         runtime = "1d",
     retries: 3 # intended for checkpoint/resume, not actual fail. Not sure how to tell the difference. Won't work for the ultra-small group.
     log:
-        f'{output_directory}/'+'logs/gene_trees_lg_g/{group}.log'
+        f'{output_directory}/'+'logs/8_gene_trees_lg_g/{group}.log'
     benchmark:
-        f'{output_directory}/'+'benchmarks/gene_trees_lg_g/{group}.txt'
+        f'{output_directory}/'+'benchmarks/8_gene_trees_lg_g/{group}.txt'
     params:
         output_directory = output_directory,
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell: # This can be a bit annoying. IQTREE fails with non-zero exitstatus when there's a finished tree file, but it's not actually an error.
-        'mkdir -p {params.output_directory}/gene_trees_lg_g/ && echo "{params.stubs}" |parallel -j1 iqtree -st AA -s {params.output_directory}/bmge/{{}}.bmge.faa -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/gene_trees_lg_g/{{}}.aln &> {log}'
+        'mkdir -p {params.output_directory}/8_gene_trees_lg_g/ && echo "{params.stubs}" |parallel -j1 iqtree -st AA -s {params.output_directory}/7_bmge/{{}}.bmge.faa -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees_lg_g/{{}}.aln &> {log}'
 
 rule gene_trees_done:
     input:
-        expand(f'{output_directory}/gene_trees_lg_g_done/'+'{group}.done', group=set(clusters_by_size.values())),
+        expand(f'{output_directory}/done/8_gene_trees_lg_g_done/'+'{group}.done', group=set(clusters_by_size.values())),
     output:
-        done = touch(f'{output_directory}/gene_trees_done.done'),
+        done = touch(f'{output_directory}/done/8_gene_trees_done.done'),
 
 rule generate_speciesrax_families:
     output:
-        families = f'{output_directory}/families_speciesrax.txt',
-        done = touch(f'{output_directory}/families_speciesrax.done'),
+        families = f'{output_directory}/9_families_speciesrax.txt',
+        done = touch(f'{output_directory}/done/9_families_speciesrax.done'),
     params:
-        gene_trees_directory = f'{output_directory}/gene_trees_lg_g',
-        clusters_exploded_directory = f'{output_directory}/orthology_clusters',
-        mapping_files_directory = f'{output_directory}/mapping_files'
+        gene_trees_directory = f'{output_directory}/8_gene_trees_lg_g',
+        clusters_exploded_directory = f'{output_directory}/5_orthology_clusters',
     log:
-        f'{output_directory}/'+'logs/families_speciesrax.log'
+        f'{output_directory}/'+'logs/9_families_speciesrax.log'
     resources:
         mem_mb = 1000,
         runtime = "1h",
     shell:
-        'mkdir -p {params.mapping_files_directory} && {generate_speciesrax_families} --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} --mapping-files-directory {params.mapping_files_directory} > {output.families}'
+        '{generate_speciesrax_families} --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} > {output.families}'
 
 rule species_rax:
     input:
-        families = f'{output_directory}/families_speciesrax.txt',
-        gene_trees_done = f'{output_directory}/gene_trees_done.done'
+        families = f'{output_directory}/9_families_speciesrax.txt',
+        gene_trees_done = f'{output_directory}/done/8_gene_trees_done.done'
     output:
-        done = touch(f'{output_directory}/speciesrax.done'),
-        species_tree = f'{output_directory}/speciesrax/species_trees/inferred_species_tree.newick',
+        done = touch(f'{output_directory}/done/10_speciesrax.done'),
+        species_tree = f'{output_directory}/10_speciesrax/species_trees/inferred_species_tree.newick',
     threads: 8
     resources:
         queue = 'microbiome',
@@ -155,11 +154,11 @@ rule species_rax:
     params:
         prefix = lambda wildcards, input, output: output.species_tree.replace('/species_trees/inferred_species_tree.newick', '')
     benchmark:
-        f'{output_directory}/'+'benchmarks/speciesrax.txt'
+        f'{output_directory}/'+'benchmarks/10_speciesrax.txt'
     conda:
         "generax-v2.0.4"
     log:
-        f'{output_directory}/'+'logs/speciesrax.log'
+        f'{output_directory}/'+'logs/10_speciesrax.log'
     shell:
         'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'
 
@@ -167,23 +166,23 @@ rule prep_for_tax2tree:
     input:
         {taxonomies}
     output:
-        tsv=f'{output_directory}/taxonomy_for_tax2tree.tsv'
+        tsv=f'{output_directory}/11_taxonomy_for_tax2tree.tsv'
     conda:
         "mybase"
     resources:
         mem_mb = 1000,
         runtime = "1h",
     params:
-        middle = f'{output_directory}/for_prep_for_tax2tree'
+        middle = f'{output_directory}/11_for_prep_for_tax2tree'
     shell:
         "cut -f1,3 {input} > {params.middle} && {prep_for_tax2tree} --input {params.middle} > {output.tsv}"
 
 rule tax2tree:
     input:
-        map=f'{output_directory}/taxonomy_for_tax2tree.tsv',
-        species_tree=f'{output_directory}/speciesrax/species_trees/inferred_species_tree.newick',
+        map=f'{output_directory}/11_taxonomy_for_tax2tree.tsv',
+        species_tree=f'{output_directory}/10_speciesrax/species_trees/inferred_species_tree.newick',
     output:
-        tree=f'{output_directory}/tax2tree.tree',
+        tree=f'{output_directory}/12_tax2tree.tree',
     conda:
         "envs/tax2tree.yml"
     resources:
