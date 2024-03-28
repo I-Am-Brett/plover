@@ -126,26 +126,26 @@ rule gene_trees_done:
 
 rule generate_speciesrax_families:
     output:
-        families = f'{output_directory}/9_families_speciesrax.txt',
-        done = touch(f'{output_directory}/done/9_families_speciesrax.done'),
+        families = f'{output_directory}/9_families_alerax.txt',
+        done = touch(f'{output_directory}/done/9_families_alerax.done'),
     params:
         gene_trees_directory = f'{output_directory}/8_gene_trees_lg_g',
         clusters_exploded_directory = f'{output_directory}/5_orthology_clusters',
     log:
-        f'{output_directory}/'+'logs/9_families_speciesrax.log'
+        f'{output_directory}/'+'logs/9_families_alerax.log'
     resources:
         mem_mb = 1000,
         runtime = "1h",
     shell:
         '{generate_speciesrax_families} --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} > {output.families}'
 
-rule species_rax:
+rule alerax:
     input:
-        families = f'{output_directory}/9_families_speciesrax.txt',
+        families = f'{output_directory}/9_families_alerax.txt',
         gene_trees_done = f'{output_directory}/done/8_gene_trees_done.done'
     output:
-        done = touch(f'{output_directory}/done/10_speciesrax.done'),
-        species_tree = f'{output_directory}/10_speciesrax/species_trees/inferred_species_tree.newick',
+        done = touch(f'{output_directory}/done/10_alerax.done'),
+        species_tree = f'{output_directory}/10_alerax/species_trees/inferred_species_tree.newick',
     threads: 8
     resources:
         queue = 'microbiome',
@@ -154,13 +154,13 @@ rule species_rax:
     params:
         prefix = lambda wildcards, input, output: output.species_tree.replace('/species_trees/inferred_species_tree.newick', '')
     benchmark:
-        f'{output_directory}/'+'benchmarks/10_speciesrax.txt'
+        f'{output_directory}/'+'benchmarks/10_alerax.txt'
     conda:
         "generax-v2.0.4"
     log:
-        f'{output_directory}/'+'logs/10_speciesrax.log'
+        f'{output_directory}/'+'logs/10_alerax.log'
     shell:
-        'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'
+        '/home/n10461116/git/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
 
 rule prep_for_tax2tree:
     input:
@@ -180,7 +180,7 @@ rule prep_for_tax2tree:
 rule tax2tree:
     input:
         map=f'{output_directory}/11_taxonomy_for_tax2tree.tsv',
-        species_tree=f'{output_directory}/10_speciesrax/species_trees/inferred_species_tree.newick',
+        species_tree=f'{output_directory}/10_alerax/species_trees/inferred_species_tree.newick',
     output:
         tree=f'{output_directory}/12_tax2tree.tree',
     conda:
