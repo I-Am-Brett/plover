@@ -158,7 +158,7 @@ rule alerax:
     log:
         f'{output_directory}/'+'logs/10_alerax.log'
     shell:
-        '/home/n10461116/git/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
+        'mpiexec -np {threads} /home/n10461116/git/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
 
 rule prep_for_tax2tree:
     input:
