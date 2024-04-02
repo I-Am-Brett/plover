@@ -5,6 +5,7 @@ min_genes = config['min_genes']
 
 # Get relative script directories from workflow location
 snakemake_dir = f'{workflow.basedir}/bin'
+snakemake_envs = f'{workflow.basedir}/envs'
 rename_proteomes = f'{snakemake_dir}/rename_proteomes.py'
 explode_clusters = f'{snakemake_dir}/explode_clusters.py'
 subset_clusters = f'{snakemake_dir}/subset_clusters.py'
@@ -27,7 +28,7 @@ rule rename_and_concatenate_proteomes:
     log:
         f'{output_directory}/'+'logs/1_rename_and_concatenate_proteomes.log'
     conda:
-        "mybase" # probably not necessary any more
+        "envs/General.yml" 
     shell:
         # Necessary at least because phanotate makes some duplicate names?
         '{rename_proteomes} --proteome-files {params.space_sep} > {output.fasta} 2> {log}'
@@ -43,7 +44,7 @@ rule orthology_cluster:
     params:
         output_prefix = lambda wildcards, input, output, threads: output.clusters.replace('_cluster.tsv','')
     conda:
-        "mmseqs2-v14.7e284"
+        "envs/mmseqs2-v14.7e284.yml"
     log:
         f'{output_directory}/'+'logs/2_orthology_cluster.log'
     shell:
@@ -57,7 +58,7 @@ rule explode_cluster_seqs:
         cluster_dir=directory(f'{output_directory}/3_orthology_clusters_before_reduction'),
         done=touch(f'{output_directory}/done/3_orthology_cluster_seqs.done'),
     conda:
-        "mybase"
+        "envs/General.yml" 
     shell:
         'mkdir -p {output.cluster_dir} && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}'
 
@@ -85,7 +86,7 @@ rule reduce_cluster_count_softlink:
         cluster_dir=directory(f'{output_directory}/5_orthology_clusters'),
         done=touch(f'{output_directory}/done/5_reduce_cluster_count_softlink.done'),
     conda:
-        "mybase"
+        "envs/General.yml" 
     shell:
         'mkdir -p {output.cluster_dir} && cat {input.chosen_paths} |parallel ln -nsf {{}} {output.cluster_dir}/'
 

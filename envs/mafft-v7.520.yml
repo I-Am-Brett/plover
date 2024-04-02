@@ -1,0 +1,21 @@
+name: mafft-v7.520
+channels:
+  - bioconda
+  - conda-forge
+  - defaults
+dependencies:
+  - _libgcc_mutex=0.1=conda_forge
+  - _openmp_mutex=4.5=2_gnu
+  - gawk=5.3.0=ha916aea_0
+  - gettext=0.21.1=h27087fc_0
+  - gmp=6.3.0=h59595ed_0
+  - libgcc-ng=13.2.0=h807b86a_5
+  - libgomp=13.2.0=h807b86a_5
+  - libstdcxx-ng=13.2.0=h7e041cc_5
+  - mafft=7.520=h031d066_3
+  - mpfr=4.2.1=h9458935_0
+  - ncurses=6.4=h59595ed_2
+  - parallel=20170422=pl5.22.0_0
+  - perl=5.22.0.1=0
+  - readline=8.2=h8228510_1
+prefix: /home/n10461116/e/mafft-v7.520
