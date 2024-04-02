@@ -4,6 +4,7 @@ output_directory = config['output_directory']
 
 # Get relative script directories from workflow location
 snakemake_dir = f'{workflow.basedir}/bin'
+snakemake_envs = f'{workflow.basedir}/envs'
 generate_speciesrax_families = f'{snakemake_dir}/generate_speciesrax_families.py'
 prep_for_tax2tree = f'{snakemake_dir}/prep_for_tax2tree.py'
 taxonomies = f'{workflow.basedir}/taxonomies'
@@ -59,7 +60,7 @@ rule align_clusters:
     output:
         done = touch(f'{output_directory}/done/6_alignments_done/'+'{group}.done'),
     conda:
-        "mafft-v7.520"
+        "envs/mafft-v7.520.yml" 
     threads: 4
     resources:
         mem_mb = 10000, # NC002667_55.faa which is 1200*500 seqs or so, takes >4GB, though most take <1GB
@@ -73,9 +74,6 @@ rule align_clusters:
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell:
         'mkdir -p {params.output_directory}/6_alignments && echo "{params.stubs}" |parallel -j1 mafft-linsi --thread {threads} {params.output_directory}/5_orthology_clusters/{{}} ">" {params.output_directory}/6_alignments/{{}}.aln 2> {log}'
-        
-#     shell:
-#         'iqtree -st AA -s {input.aln} -nt {threads} -m MFP -bb 1000 -alrt 1000 -pre {params.output_prefix} > {log} && touch {output.done}'
 
 rule bmge:
     input:
@@ -83,7 +81,7 @@ rule bmge:
     output:
         touch(f'{output_directory}/done/7_bmge_done/'+'{group}.done'),
     conda:
-        "bmge-v1.12"
+        "envs/bmge-v1.12.yml"
     resources:
         runtime = "1d",
     log:
@@ -102,7 +100,7 @@ rule gene_trees_lg_g:
     output:
         touch(f'{output_directory}/done/8_gene_trees_lg_g_done/'+'{group}.done'),
     conda:
-        "iqtree-v2.2.2.9"
+        "envs/iqtree-v2.2.2.9.yml"
     threads: 4
     resources:
         mem_mb = 8000,
@@ -156,7 +154,7 @@ rule alerax:
     benchmark:
         f'{output_directory}/'+'benchmarks/10_alerax.txt'
     conda:
-        "generax-v2.0.4"
+        "envs/generax-v2.0.4.yml"
     log:
         f'{output_directory}/'+'logs/10_alerax.log'
     shell:
@@ -168,7 +166,7 @@ rule prep_for_tax2tree:
     output:
         tsv=f'{output_directory}/11_taxonomy_for_tax2tree.tsv'
     conda:
-        "mybase"
+        "envs/General.yml"
     resources:
         mem_mb = 1000,
         runtime = "1h",
@@ -184,7 +182,7 @@ rule tax2tree:
     output:
         tree=f'{output_directory}/12_tax2tree.tree',
     conda:
-        "envs/tax2tree.yml"
+        "envs/tax2tree.yml",
     resources:
         mem_mb = 1000,
         runtime = "1h",
