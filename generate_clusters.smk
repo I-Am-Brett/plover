@@ -8,7 +8,7 @@ snakemake_dir = f'{workflow.basedir}/bin'
 snakemake_envs = f'{workflow.basedir}/envs'
 rename_proteomes = f'{snakemake_dir}/rename_proteomes.py'
 explode_clusters = f'{snakemake_dir}/explode_clusters.py'
-subset_clusters = f'{snakemake_dir}/subset_clusters.py'
+subset_clusters = f'{snakemake_dir}/Matrix_Subset_Clusters.py'
 
 print("Found {} proteomes to process, writing to {}".format(len(proteomes), output_directory))
 
@@ -57,10 +57,12 @@ rule explode_cluster_seqs:
     output:
         cluster_dir=directory(f'{output_directory}/3_orthology_clusters_before_reduction'),
         done=touch(f'{output_directory}/done/3_orthology_cluster_seqs.done'),
+    log:
+        f'{output_directory}/'+'logs/3_explode_cluster_seqs.log'
     conda:
         "envs/General.yml" 
     shell:
-        'mkdir -p {output.cluster_dir} && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}'
+        'mkdir -p {output.cluster_dir} && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir} &> {log}'
 
 rule reduce_cluster_count_choosing:
     input:
@@ -69,14 +71,19 @@ rule reduce_cluster_count_choosing:
         chosen_paths=f'{output_directory}/4_orthology_clusters_subset',
         done=touch(f'{output_directory}/done/4_reduce_cluster_count_choice.done'),
     conda:
-        "envs/subset_clusters.yml"
+        "pandas"
     log:
         f'{output_directory}/'+'logs/4_reduce_cluster_count_choice.log'
+    threads:
+        workflow.cores
     params:
         cluster_dir = f'{output_directory}/3_orthology_clusters_before_reduction',
         min_genes = min_genes,
     shell:
-        '{subset_clusters} --cluster-fasta-files {params.cluster_dir}/* --min-genes {params.min_genes} > {output.chosen_paths} 2> {log}'
+        """
+        {subset_clusters} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --output-directory {output_directory} --threads {threads} &> {log}
+        sed -i -e "s/\x1B[^m]*m//g" {log}
+        """
 
 rule reduce_cluster_count_softlink:
     input:

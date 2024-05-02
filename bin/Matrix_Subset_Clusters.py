@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 
 import argparse
+import datetime
 import logging
-from tqdm import tqdm
+from tqdm import tqdm, utils
+from concurrent.futures import ThreadPoolExecutor
 import sys
 import os
 import numpy as np
@@ -11,21 +13,32 @@ import re
 
 sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path
 
+# Make a nicely formatted progress bar.
+def get_custom_prefix():
+    current_time = f"{datetime.datetime.now().strftime("%Y/%m/%d %I:%M:%S %p")} INFO"
+    return current_time
+    
 #Read each fasta file
 #Get the species names from the fasta file's headings by looking for writing before "_" in lines starting with ">"
 #Add each species name to a set containing all the species names
 #Convert the species names set to a list so we can alphabetise it
-def get_species_names_list(all_cluster_files):
+def get_species_name_from_file(file, pattern):
+    species_names = set()
+    with open(file, "r") as f:
+        for line in f:
+            match = pattern.match(line)
+            if match:
+                species_names.add(match.group(1))
+    return species_names
+
+def get_species_names_list(all_cluster_files, threads):
     species_names = set()
     pattern = re.compile(r'^>([^_]+)')
-    for file in tqdm(all_cluster_files):
-        with open(file, "r") as f:
-            for line in f:
-                if pattern.match(line): 
-                    species_names.add(pattern.match(line).group(1))
-    species_names = list(set(species_names))
-    species_names = sorted(species_names)
-    return species_names
+    with ThreadPoolExecutor(max_workers = threads) as executor:
+        jobs = [executor.submit(get_species_name_from_file, file, pattern) for file in all_cluster_files]
+        for job in tqdm(jobs, bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
+            species_names.update(job.result())
+        return sorted(list(species_names))
 
 #For every species name in each cluster file:
     #Get index of species name in species_names list and index of gene in all_cluster_files list.
@@ -34,7 +47,7 @@ def get_species_names_list(all_cluster_files):
 def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names):
     species_index_map = {name: i for i, name in enumerate(species_names)} # Map species names to indices
     pattern = re.compile(r'^>([^_]+)')
-    for file in tqdm(all_cluster_files):
+    for file in tqdm(all_cluster_files, bar_format="\033[94m"+ get_custom_prefix() + "\033[0m:{bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
         gene_index = all_cluster_files.index(file)
         with open(file, "r") as f:
             for line in f:
@@ -64,7 +77,7 @@ def greedy_cluster(matrix, members, min_covers):
             break
         score = 0
         best_row = None
-        logging.info(f"Iteration {i+1}: Finding genes that cover the most {members}. Target is to cover {target} {members}")
+        logging.info(f"Iteration {i+1}/{min_covers}: Finding genes that cover the most {members}. Target is to cover {target} {members}")
 
         # While not all species are covered, keep adding the gene that covers the most species to the list of genes to use
         while score < target:
@@ -76,7 +89,7 @@ def greedy_cluster(matrix, members, min_covers):
             # Get the gene that covers the most species (Get sum of each row using new matrix variable, and retrieve the row with the biggest sum (in the event of multiple rows having maxed values, it will pick the first one))
             best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis=1))
             score = score + np.sum(modified_gene_presence_matrix[best_row])
-            logging.info(f"Iteration {i+1}: The selected gene (row {best_row}) covers {np.sum(modified_gene_presence_matrix[best_row])} {members}; total score is now {score}, {target - score} short of target {target}")
+            logging.info(f"Iteration {i+1}/{min_covers}: The selected gene (row {best_row}) covers {np.sum(modified_gene_presence_matrix[best_row])} {members}; total score is now {score}, {target - score} short of target {target}")
             rows_to_use_indices.append(best_row)
     return rows_to_use_indices
 
@@ -159,6 +172,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
     parent_parser.add_argument('--disjoint-iterations', help='Check for, and attempt to resolve, disjointed species groups this many times', type=int, default = 1)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
+    parent_parser.add_argument('--threads', help='how many threads to use during initial file reading and species list building', type=int, default = 1)
 
     args = parent_parser.parse_args()
 
@@ -169,7 +183,7 @@ if __name__ == '__main__':
     #    loglevel = logging.ERROR
     #else:
     loglevel = logging.INFO
-    logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+    logging.basicConfig(level=loglevel, format='\033[94m%(asctime)s %(levelname)s\033[0m: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
 
     # Read in clusters from clusters directory
     fasta_path = args.cluster_fasta_files
@@ -179,7 +193,7 @@ if __name__ == '__main__':
 
     #Build the matrix using species names (columns) and gene groups (rows) 
     logging.info(f"Building list of unique species names from cluster files")
-    species_names = get_species_names_list(all_cluster_files)
+    species_names = get_species_names_list(all_cluster_files, args.threads)
     logging.info(f"Found {len(species_names)} species")
     
     logging.info(f"Building empty gene presence matrix")
@@ -215,7 +229,7 @@ if __name__ == '__main__':
 
     # Convert the indices of the genes to use to the actual gene names
     final_genes = [all_cluster_files[i] for i in chosen_genes]
-    with open(os.path.join(args.output_directory, '14_orthology_clusters_subset'), 'w') as file:
+    with open(os.path.join(args.output_directory, '4_orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
 
@@ -235,7 +249,7 @@ if __name__ == '__main__':
     #3 Save matrix for possible further analysis
     final_genes_names = [os.path.splitext(os.path.basename(i))[0] for i in final_genes]
     df = pd.DataFrame(final_matrix, index=final_genes_names, columns=species_names)
-    df.to_csv(os.path.join(args.output_directory, 'test_binary_matrix.csv'))
+    df.to_csv(os.path.join(args.output_directory, 'final_binary_matrix.csv'))
 
     #Finished :)
     logging.info("Finished :P")
