@@ -10,6 +10,8 @@ import os
 import numpy as np
 import pandas as pd
 import re
+from pympler import asizeof
+from collections import defaultdict
 
 sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path
 
@@ -47,14 +49,25 @@ def get_species_names_list(all_cluster_files, threads):
 def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names):
     species_index_map = {name: i for i, name in enumerate(species_names)} # Map species names to indices
     pattern = re.compile(r'^>([^_]+)')
-    for file in tqdm(all_cluster_files, bar_format="\033[94m"+ get_custom_prefix() + "\033[0m:{bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
+    for file in tqdm(all_cluster_files, bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
         gene_index = all_cluster_files.index(file)
+        species_gene_counts = defaultdict(int)  # Count each occurence of a species per file (for identifying multiple copy genes)
         with open(file, "r") as f:
             for line in f:
                 if pattern.match(line) :
                     species_name = pattern.match(line).group(1)
+                    species_gene_counts[species_name] += 1 # Count species occurences
+
+
+                    if args.exclude_multiple_copy_genes and species_gene_counts[species_name] > 1:
+                        print(f"multiple copy gene found in {file} for {species_name}, excluding from matrix")
+                        break
+            
+            else:
+                for species_name, count in species_gene_counts.items():
                     species_index = species_index_map.get(species_name)
                     gene_presence_matrix[gene_index][species_index] = 1
+    
     return gene_presence_matrix
 
 # Greedy algorithm to select genes that cover the most species
@@ -173,6 +186,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--disjoint-iterations', help='Check for, and attempt to resolve, disjointed species groups this many times', type=int, default = 1)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
     parent_parser.add_argument('--threads', help='how many threads to use during initial file reading and species list building', type=int, default = 1)
+    parent_parser.add_argument('--exclude-multiple-copy-genes', help='Whether to include multiple copy genes (False), or only use single copy genes (True)', default = False)
 
     args = parent_parser.parse_args()
 
@@ -229,7 +243,7 @@ if __name__ == '__main__':
 
     # Convert the indices of the genes to use to the actual gene names
     final_genes = [all_cluster_files[i] for i in chosen_genes]
-    with open(os.path.join(args.output_directory, '4_orthology_clusters_subset'), 'w') as file:
+    with open(os.path.join(args.output_directory, '24_orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
 
@@ -249,7 +263,13 @@ if __name__ == '__main__':
     #3 Save matrix for possible further analysis
     final_genes_names = [os.path.splitext(os.path.basename(i))[0] for i in final_genes]
     df = pd.DataFrame(final_matrix, index=final_genes_names, columns=species_names)
-    df.to_csv(os.path.join(args.output_directory, 'final_binary_matrix.csv'))
+    df.to_csv(os.path.join(args.output_directory, '24_final_binary_matrix.csv'))
+
+    ## Get sizes
+    logging.info(f"Original matrix size: {asizeof.asizeof(gene_presence_matrix)/1000000} MB")
+    logging.info(f"Final matrix size: {asizeof.asizeof(final_matrix)/1000000} MB")
+    logging.info(f"species names size: {asizeof.asizeof(species_names)/1000000} MB")
+    logging.info(f"cluster files size: {asizeof.asizeof(all_cluster_files)/1000000} MB")
 
     #Finished :)
     logging.info("Finished :P")
