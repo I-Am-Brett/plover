@@ -43,6 +43,7 @@ def get_species_names_list(all_cluster_files, threads):
         return sorted(list(species_names))
 
 #For every species name in each cluster file:
+    #Check if the file is going to be excluded due to multiple copy genes
     #Get index of species name in species_names list and index of gene in all_cluster_files list.
     #Set matching row/column in matrix to 1. 
 #(Technically, the matrix itself does not have any indication for where the species names are, but the species_names list is ordered the same as the columns in the matrix, so the index of the species name in the list is the same as the column in the matrix. Same for the rows.)
@@ -58,11 +59,11 @@ def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, speci
                     species_name = pattern.match(line).group(1)
                     species_gene_counts[species_name] += 1 # Count species occurences
 
-
+                    # Exclude multiple copy genes if specified
                     if args.exclude_multiple_copy_genes and species_gene_counts[species_name] > 1:
-                        print(f"multiple copy gene found in {file} for {species_name}, excluding from matrix")
                         break
             
+            # Add file information to matrix
             else:
                 for species_name, count in species_gene_counts.items():
                     species_index = species_index_map.get(species_name)
@@ -243,7 +244,7 @@ if __name__ == '__main__':
 
     # Convert the indices of the genes to use to the actual gene names
     final_genes = [all_cluster_files[i] for i in chosen_genes]
-    with open(os.path.join(args.output_directory, '24_orthology_clusters_subset'), 'w') as file:
+    with open(os.path.join(args.output_directory, '4_orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
 
