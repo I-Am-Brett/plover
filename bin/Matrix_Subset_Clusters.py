@@ -244,7 +244,7 @@ if __name__ == '__main__':
 
     # Convert the indices of the genes to use to the actual gene names
     final_genes = [all_cluster_files[i] for i in chosen_genes]
-    with open(os.path.join(args.output_directory, '4_orthology_clusters_subset'), 'w') as file:
+    with open(os.path.join(args.output_directory, '4_subsetted_clusters/orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
 
@@ -264,7 +264,13 @@ if __name__ == '__main__':
     #3 Save matrix for possible further analysis
     final_genes_names = [os.path.splitext(os.path.basename(i))[0] for i in final_genes]
     df = pd.DataFrame(final_matrix, index=final_genes_names, columns=species_names)
-    df.to_csv(os.path.join(args.output_directory, '24_final_binary_matrix.csv'))
+    df.to_csv(os.path.join(args.output_directory, '4_subsetted_clusters/final_binary_matrix.csv'))
+
+    #4 save original matrix for comparison
+    original_genes_names = [os.path.splitext(os.path.basename(i))[0] for i in all_cluster_files]
+    df = pd.DataFrame(gene_presence_matrix, index=original_genes_names, columns=species_names)
+    df.to_csv(os.path.join(args.output_directory, '4_subsetted_clusters/original_binary_matrix.csv'))
+
 
     ## Get sizes
     logging.info(f"Original matrix size: {asizeof.asizeof(gene_presence_matrix)/1000000} MB")

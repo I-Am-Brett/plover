@@ -1,0 +1,15 @@
+name: famsa
+channels:
+  - bioconda
+  - conda-forge
+  - defaults
+dependencies:
+  - _libgcc_mutex=0.1=conda_forge
+  - _openmp_mutex=4.5=2_gnu
+  - famsa=2.2.2
+  - libgcc-ng=13.2.0
+  - libgomp=13.2.0
+  - libstdcxx-ng=13.2.0
+  - parallel=20170422
+  - perl=5.22.0.1
+prefix: /home/n10461116/e/famsa

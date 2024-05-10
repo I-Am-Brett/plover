@@ -77,7 +77,7 @@ rule reduce_cluster_count_choosing:
     input:
         done=f'{output_directory}/done/3_orthology_cluster_seqs.done',
     output:
-        chosen_paths=f'{output_directory}/4_orthology_clusters_subset',
+        chosen_paths=f'{output_directory}/4_subsetted_clusters/orthology_clusters_subset',
         done=touch(f'{output_directory}/done/4_reduce_cluster_count_choice.done'),
     conda:
         "pandas"
@@ -99,7 +99,7 @@ rule reduce_cluster_count_choosing:
 
 rule reduce_cluster_count_softlink:
     input:
-        chosen_paths=f'{output_directory}/4_orthology_clusters_subset',
+        chosen_paths=f'{output_directory}/4_subsetted_clusters/orthology_clusters_subset',
         done=f'{output_directory}/done/3_orthology_cluster_seqs.done',
     output:
         cluster_dir=directory(f'{output_directory}/5_orthology_clusters'),

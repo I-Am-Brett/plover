@@ -6,6 +6,7 @@ output_directory = config['output_directory']
 snakemake_dir = f'{workflow.basedir}/bin'
 snakemake_envs = f'{workflow.basedir}/envs'
 generate_speciesrax_families = f'{snakemake_dir}/generate_speciesrax_families.py'
+validate_gene_trees = f'{snakemake_dir}/validate_trees.r'
 prep_for_tax2tree = f'{snakemake_dir}/prep_for_tax2tree.py'
 taxonomies = f'{workflow.basedir}/taxonomies'
 
@@ -60,11 +61,11 @@ rule align_clusters:
     output:
         done = touch(f'{output_directory}/done/6_alignments_done/'+'{group}.done'),
     conda:
-        "envs/mafft-v7.520.yml" 
+        "envs/famsa.yml" 
     threads: 4
     resources:
-        mem_mb = 10000, # NC002667_55.faa which is 1200*500 seqs or so, takes >4GB, though most take <1GB
-        runtime = "1d",
+        mem_mb = 8000, # Very overkill... maybe ?
+        runtime = "1w",
     log:
         f'{output_directory}/'+'logs/6_alignments/{group}.log'
     benchmark:
@@ -73,7 +74,7 @@ rule align_clusters:
         output_directory = output_directory,
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell:
-        'mkdir -p {params.output_directory}/6_alignments && echo "{params.stubs}" |parallel -j1 mafft-linsi --thread {threads} {params.output_directory}/5_orthology_clusters/{{}} ">" {params.output_directory}/6_alignments/{{}}.aln 2> {log}'
+        'mkdir -p {params.output_directory}/6_alignments && echo "{params.stubs}" | parallel -j1 famsa -t {threads} {params.output_directory}/5_orthology_clusters/{{}} {params.output_directory}/6_alignments/{{}}.aln &> {log}'
 
 rule bmge:
     input:
@@ -82,12 +83,13 @@ rule bmge:
         touch(f'{output_directory}/done/7_bmge_done/'+'{group}.done'),
     conda:
         "envs/bmge-v1.12.yml"
-    resources:
-        runtime = "1d",
     log:
         f'{output_directory}/'+'logs/7_bmge/{group}.log'
     benchmark:
         f'{output_directory}/'+'benchmarks/7_bmge/{group}.txt'
+    resources:
+        mem_mb = 8000,
+        runtime = "2d"
     params:
         output_directory = output_directory,
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
@@ -104,8 +106,6 @@ rule gene_trees_lg_g:
     threads: 4
     resources:
         mem_mb = 8000,
-        runtime = "1d",
-    retries: 3 # intended for checkpoint/resume, not actual fail. Not sure how to tell the difference. Won't work for the ultra-small group.
     log:
         f'{output_directory}/'+'logs/8_gene_trees_lg_g/{group}.log'
     benchmark:
@@ -122,10 +122,22 @@ rule gene_trees_done:
     output:
         done = touch(f'{output_directory}/done/8_gene_trees_done.done'),
 
+rule validate_gene_trees:
+    input:
+    output:
+        touch(f"{output_directory}/done/8.5_gene_trees_validated.done"),
+    conda:
+        "envs/ape_R.yml",
+    resources:
+        mem_mb = 4000,
+    threads: 1,
+    shell:
+        "Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees_lg_g"
+
 rule generate_speciesrax_families:
     output:
         families = f'{output_directory}/9_families_alerax.txt',
-        done = touch(f'{output_directory}/done/9_families_alerax.done'),
+        families_done = touch(f'{output_directory}/done/9_families_alerax.done'),
     params:
         gene_trees_directory = f'{output_directory}/8_gene_trees_lg_g',
         clusters_exploded_directory = f'{output_directory}/5_orthology_clusters',
@@ -133,33 +145,31 @@ rule generate_speciesrax_families:
         f'{output_directory}/'+'logs/9_families_alerax.log'
     resources:
         mem_mb = 1000,
-        runtime = "1h",
     shell:
         '{generate_speciesrax_families} --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} > {output.families}'
 
 rule alerax:
     input:
         families = f'{output_directory}/9_families_alerax.txt',
-        gene_trees_done = f'{output_directory}/done/8_gene_trees_done.done'
+        validation_done = f"{output_directory}/done/8.5_gene_trees_validated.done",
     output:
         done = touch(f'{output_directory}/done/10_alerax.done'),
         species_tree = f'{output_directory}/10_alerax/species_trees/inferred_species_tree.newick',
-    threads: 8
+    threads: 32
     resources:
         queue = 'microbiome',
-        mem_mb = 500_000, #256_000, # family derep (~1100 species) used 153GB max_vms, but only max_rss 24GB.
-        runtime = "2w", # Still getting a feel for this.
+        mem_mb = 350_000, #256_000, # family derep (~1100 species) used 153GB max_vms, but only max_rss 24GB.
     params:
         prefix = lambda wildcards, input, output: output.species_tree.replace('/species_trees/inferred_species_tree.newick', '')
     benchmark:
         f'{output_directory}/'+'benchmarks/10_alerax.txt'
     conda:
-        "envs/generax-v2.0.4.yml"
+        "envs/alerax-v1.0.yml"
     log:
         f'{output_directory}/'+'logs/10_alerax.log'
     shell:
-        'mpiexec -np {threads} /home/n10461116/git/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
-
+        'mpiexec -np {threads} /home/n10461116/git/Better_Alerax/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
+        
 rule prep_for_tax2tree:
     input:
         {taxonomies}
@@ -169,7 +179,6 @@ rule prep_for_tax2tree:
         "envs/General.yml"
     resources:
         mem_mb = 1000,
-        runtime = "1h",
     params:
         middle = f'{output_directory}/11_for_prep_for_tax2tree'
     shell:
@@ -185,7 +194,6 @@ rule tax2tree:
         "envs/tax2tree.yml",
     resources:
         mem_mb = 1000,
-        runtime = "1h",
     shell:
         "t2t decorate --consensus-map {input.map} -o {output.tree} -t {input.species_tree}"
         
