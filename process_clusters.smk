@@ -124,6 +124,7 @@ rule gene_trees_done:
 
 rule validate_gene_trees:
     input:
+        f'{output_directory}/done/8_gene_trees_done.done'),
     output:
         touch(f"{output_directory}/done/8.5_gene_trees_validated.done"),
     conda:
