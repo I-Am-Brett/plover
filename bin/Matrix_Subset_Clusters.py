@@ -50,12 +50,14 @@ def get_species_names_list(all_cluster_files, threads):
 def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names):
     species_index_map = {name: i for i, name in enumerate(species_names)} # Map species names to indices
     pattern = re.compile(r'^>([^_]+)')
-    for file in tqdm(all_cluster_files, bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
+
+
+    def process_file(file):
         gene_index = all_cluster_files.index(file)
         species_gene_counts = defaultdict(int)  # Count each occurence of a species per file (for identifying multiple copy genes)
         with open(file, "r") as f:
             for line in f:
-                if pattern.match(line) :
+                if pattern.match(line):
                     species_name = pattern.match(line).group(1)
                     species_gene_counts[species_name] += 1 # Count species occurences
 
@@ -69,6 +71,9 @@ def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, speci
                     species_index = species_index_map.get(species_name)
                     gene_presence_matrix[gene_index][species_index] = 1
     
+    with ThreadPoolExecutor(max_workers = 10) as executor:
+        list(tqdm(executor.map(process_file, all_cluster_files), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]", total = len(all_cluster_files)))
+        
     return gene_presence_matrix
 
 
@@ -133,16 +138,17 @@ def identify_disjointed_groups(matrix):
 
     # Merge sets that have overlapping elements... I.E.: end up with only disjointed sets (isolated islands of species with no shared genes with the outsiders)
     merged_sets = []
-    while big_set:
-        current_set = big_set.pop()
-        merged = False
-        for i, merged_set in enumerate(merged_sets):
-            if not current_set.isdisjoint(merged_set):
-                merged_sets[i] |= current_set
-                merged = True
-                break
-        if not merged:
-            merged_sets.append(current_set)
+    for i in range(5):
+        while big_set:
+            current_set = big_set.pop()
+            merged = False
+            for i, merged_set in enumerate(merged_sets):
+                if not current_set.isdisjoint(merged_set):
+                    merged_sets[i] |= current_set
+                    merged = True
+                    break
+            if not merged:
+                merged_sets.append(current_set)
     return merged_sets
 
 
@@ -170,7 +176,7 @@ def identify_bridges(disjointed_groups, matrix):
     #Create a subsetted matrix where columns are the island groups and rows are the gene bridges  
     bridge_matrix = np.zeros((len(rows_for_bridges), len(disjointed_groups)), dtype = float)
     print(f"bridge matrix is {len(rows_for_bridges)} x {len(disjointed_groups)}")
-    for i, row in tqdm(enumerate(rows_for_bridges), total = len(rows_for_bridges)):
+    for i, row in tqdm(enumerate(rows_for_bridges), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]", total = len(rows_for_bridges)):
         for j, group in enumerate(disjointed_groups):
             covered_species_count = sum(1 for column, group_label in column_groups.items() if group_matrix[row, column] == group_label and group_label == j+1)
             total_species_count = sum(1 for column, group_label in column_groups.items() if group_label == j+1)
