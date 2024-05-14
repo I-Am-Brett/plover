@@ -71,6 +71,7 @@ def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, speci
     
     return gene_presence_matrix
 
+
 # Greedy algorithm to select genes that cover the most species
 def greedy_cluster(matrix, members, min_covers):
     rows_to_use_indices = []
@@ -101,8 +102,12 @@ def greedy_cluster(matrix, members, min_covers):
                 modified_gene_presence_matrix = np.delete(modified_gene_presence_matrix, np.where(modified_gene_presence_matrix[best_row] == 1), axis=1)
             
             # Get the gene that covers the most species (Get sum of each row using new matrix variable, and retrieve the row with the biggest sum (in the event of multiple rows having maxed values, it will pick the first one))
-            best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis=1))
-            score = score + np.sum(modified_gene_presence_matrix[best_row])
+            if members == "species":
+                best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis=1))
+            else:
+                best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis = 1) - (1.5 * np.std(modified_gene_presence_matrix, axis = 1)))
+            
+            score = score + np.count_nonzero(modified_gene_presence_matrix[best_row])
             logging.info(f"Iteration {i+1}/{min_covers}: The selected gene (row {best_row}) covers {np.sum(modified_gene_presence_matrix[best_row])} {members}; total score is now {score}, {target - score} short of target {target}")
             rows_to_use_indices.append(best_row)
     return rows_to_use_indices
@@ -163,26 +168,27 @@ def identify_bridges(disjointed_groups, matrix):
             rows_for_bridges.append(row)
 
     #Create a subsetted matrix where columns are the island groups and rows are the gene bridges  
-    bridge_matrix = np.zeros((len(rows_for_bridges), len(disjointed_groups)), dtype = int)
-    for i, row in enumerate(rows_for_bridges):
+    bridge_matrix = np.zeros((len(rows_for_bridges), len(disjointed_groups)), dtype = float)
+    print(f"bridge matrix is {len(rows_for_bridges)} x {len(disjointed_groups)}")
+    for i, row in tqdm(enumerate(rows_for_bridges), total = len(rows_for_bridges)):
         for j, group in enumerate(disjointed_groups):
-            if any(group_matrix[row, column] == group_label for column, group_label in column_groups.items()):
-                bridge_matrix[i][j] = 1
+            covered_species_count = sum(1 for column, group_label in column_groups.items() if group_matrix[row, column] == group_label and group_label == j+1)
+            total_species_count = sum(1 for column, group_label in column_groups.items() if group_label == j+1)
+            bridge_matrix[i][j] = covered_species_count/total_species_count
+    print(f"bridge matrix is {len(rows_for_bridges)} x {len(disjointed_groups)}")
 
-    bridges_to_use = greedy_cluster(bridge_matrix, "groups", round(args.min_covers/len(species_names)+10))  #No idea why I decided on that
+    bridges_to_use = greedy_cluster(bridge_matrix, "groups", 10)  #No idea why I decided on 10
 
     # Map the indices from the condensed matrix back to the original matrix
     bridges_to_use = [rows_for_bridges[idx] for idx in bridges_to_use]
 
     return bridges_to_use
 
-
-
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
     #parent_parser.add_argument('--debug', help='output debug information', action="store_true")
     #parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
-    parent_parser.add_argument('--cluster-fasta-files', help='cluster files directory location', required=True)
+    parent_parser.add_argument('--cluster-fasta-files', help='fasta file locations', required=True)
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
     parent_parser.add_argument('--disjoint-iterations', help='Check for, and attempt to resolve, disjointed species groups this many times', type=int, default = 1)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")

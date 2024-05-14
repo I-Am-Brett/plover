@@ -94,7 +94,6 @@ rule reduce_cluster_count_choosing:
     shell:
         """
         {subset_clusters} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --exclude-multiple-copy-genes True --output-directory {output_directory} --threads {threads} 2> {log}
-        sed -i -e "s/\x1B[^m]*m//g" {log}
         """
 
 rule reduce_cluster_count_softlink:
