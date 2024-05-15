@@ -47,7 +47,7 @@ def get_species_names_list(all_cluster_files, threads):
     #Get index of species name in species_names list and index of gene in all_cluster_files list.
     #Set matching row/column in matrix to 1. 
 #(Technically, the matrix itself does not have any indication for where the species names are, but the species_names list is ordered the same as the columns in the matrix, so the index of the species name in the list is the same as the column in the matrix. Same for the rows.)
-def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names):
+def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names, threads):
     species_index_map = {name: i for i, name in enumerate(species_names)} # Map species names to indices
     pattern = re.compile(r'^>([^_]+)')
 
@@ -71,129 +71,78 @@ def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, speci
                     species_index = species_index_map.get(species_name)
                     gene_presence_matrix[gene_index][species_index] = 1
     
-    with ThreadPoolExecutor(max_workers = 10) as executor:
+    with ThreadPoolExecutor(max_workers = threads) as executor:
         list(tqdm(executor.map(process_file, all_cluster_files), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]", total = len(all_cluster_files)))
         
     return gene_presence_matrix
 
 
-# Greedy algorithm to select genes that cover the most species
-def greedy_cluster(matrix, members, min_covers):
-    rows_to_use_indices = []
-    for i in range(min_covers):
 
-        modified_gene_presence_matrix = matrix.copy()
+def get_genes(gene_presence_matrix, species_names, threads):
+    
+    # Create score calculation function
+    def calculate_score(gene_presence_matrix_copy, cooccurrence_matrix, i, scores):
+        row = gene_presence_matrix_copy[i]
+        rowmatrix = np.triu(np.outer(row, row), k = 1)
+        tempmatrix = np.add(cooccurrence_matrix.copy(), rowmatrix)
 
-        # Eliminate genes that have already been selected by making them all 0 (in the modified matrix only, not the original matrix)
-        for row_index in rows_to_use_indices:
-            modified_gene_presence_matrix[row_index] = 0
-        
-        # Check if all the genes shared from {ABC} have been used or not?
-        # I.e.: it's nice to say "we'll get 500 genes of each species", but if there's one species that only shared 2 genes total, it needs to be excluded from the "keep looping till 500 genes whoo!!" system once its personal limit is reached otherwise it loops forever...
-        modified_gene_presence_matrix = np.delete(modified_gene_presence_matrix, np.where(np.sum(modified_gene_presence_matrix, axis = 0) == 0), axis = 1)
+        change_score = 0
+        for j in scores:
+            change_score = change_score + ((5-j) * (np.sum((cooccurrence_matrix == j) & (tempmatrix == j +1)))) 
+        base_score = np.sum(rowmatrix)
 
-        target = modified_gene_presence_matrix.shape[1]
-        if target == 0:
-            break
-        score = 0
-        best_row = None
-        logging.info(f"Iteration {i+1}/{min_covers}: Finding genes that cover the most {members}. Target is to cover {target} {members}")
-
-        # While not all species are covered, keep adding the gene that covers the most species to the list of genes to use
-        while score < target:
-
-            # Remove the species that have been selected from the modified matrix, as we want to focus on covering the other species now
-            if best_row is not None:
-                modified_gene_presence_matrix = np.delete(modified_gene_presence_matrix, np.where(modified_gene_presence_matrix[best_row] == 1), axis=1)
-            
-            # Get the gene that covers the most species (Get sum of each row using new matrix variable, and retrieve the row with the biggest sum (in the event of multiple rows having maxed values, it will pick the first one))
-            if members == "species":
-                best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis=1))
-            else:
-                best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis = 1) - (1.5 * np.std(modified_gene_presence_matrix, axis = 1)))
-            
-            score = score + np.count_nonzero(modified_gene_presence_matrix[best_row])
-            logging.info(f"Iteration {i+1}/{min_covers}: The selected gene (row {best_row}) covers {np.sum(modified_gene_presence_matrix[best_row])} {members}; total score is now {score}, {target - score} short of target {target}")
-            rows_to_use_indices.append(best_row)
-    return rows_to_use_indices
+        return change_score, base_score
 
 
+    def get_scores(gene_presence_matrix_copy, coccurrence_matrix, scores, threads):
+            row_1 = [1]
+            with ThreadPoolExecutor(max_workers=threads) as executor:
+                futures = [executor.submit(calculate_score, gene_presence_matrix_copy, cooccurrence_matrix, i, scores) for i in range(len(gene_presence_matrix))]
+                for future in futures:
+                    change_score, base_score = future.result()
+                    change_scores.append(change_score)
+                    base_scores.append(base_score)
+            return change_scores, base_scores
 
-# Identify disjointed groups (isolated islands of species with no shared genes with the outsiders)
-# For each column, find each row that has a 1 in it. For each of these matching rows... add the coumn indices of columns that have a 1 in the matching row to a set.
-# This will build up a massive set of coverages.... it shows what groupings there are without duplicates. I.E.: {species 1 species 2 species 3} {species 4 species 5 species 6} {species 3 species 4} shows that species 3/4 are bridges for 1&2 + 5&6
-# Also to reduce redundancy, and save some memory, delete rows after they've been analysed.
-# XYZ Note to self: Will need to explain this better somehow...
-def identify_disjointed_groups(matrix):
-    big_set = set()
-    for i in range(np.shape(matrix)[1]):
-        small_set = set()
-        for row in np.where(matrix[:,i] == 1)[0]:
-            for column in np.where(matrix[row] == 1)[0]:
-                small_set.add(column)
-        matrix = np.delete(matrix, np.where(matrix[:,i] == 1)[0], axis=0)
-        if not len(small_set) == 0:
-            big_set.add(frozenset(small_set))
-    logging.info(f"First look at gene groupings: {len(big_set)} gene groups found.")
+    # First, make a second matrix, which is a cooccurrence matrix
+    cooccurrence_matrix = np.zeros([len(species_names), len(species_names)], dtype=int)
 
-    # Merge sets that have overlapping elements... I.E.: end up with only disjointed sets (isolated islands of species with no shared genes with the outsiders)
-    merged_sets = []
-    for i in range(5):
-        while big_set:
-            current_set = big_set.pop()
-            merged = False
-            for i, merged_set in enumerate(merged_sets):
-                if not current_set.isdisjoint(merged_set):
-                    merged_sets[i] |= current_set
-                    merged = True
-                    break
-            if not merged:
-                merged_sets.append(current_set)
-    return merged_sets
+    # Set up things
+    chosen_rows = []
+    scores = [0, 1, 2, 3, 4]
+    gene_presence_matrix_copy = gene_presence_matrix.copy()
+    logging.info(f"Calculating pairwise coverage scores for each gene")
+
+    # For however many genes I want... 
+    for i in tqdm(range(args.min_covers), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
+        base_scores = []
+        change_scores = []
+        change_scores, base_scores = get_scores(gene_presence_matrix_copy, cooccurrence_matrix, scores, threads)
+    
+        if(max(change_scores) == 0):
+            score = base_scores.index(max(base_scores))
+        else:
+            score = change_scores.index(max(change_scores))
+
+        chosen_rows.append(score)
+        cooccurrence_matrix = np.add(cooccurrence_matrix, np.triu(np.outer(gene_presence_matrix_copy[score], gene_presence_matrix_copy[score]), k = 1))
+
+        # Make chosen row values = 0 of original matrix
+        gene_presence_matrix_copy[score] = 0
+
+    return chosen_rows, cooccurrence_matrix
 
 
-def identify_bridges(disjointed_groups, matrix):
-    # Create "coloured matrix" (need to explain this better)
-    # Create a dictionary to map column indices to their corresponding group labels
-    column_groups = {}
-    for i, group in enumerate(disjointed_groups):
-        for column in group:
-            column_groups[column] = i + 1  # Assign a unique label to each group
 
-    # Create a copy of the OG gene presence matrix, but instead of just zeros and ones, it will have zeroes for no genes, and group labels for genes that are in the column group (on the disjointed islands of species with no shared genes with the outsiders)
-    group_matrix = matrix.copy()
-    for column in range(group_matrix.shape[1]):
-        if column in column_groups:
-            # Assign group label only to cells containing a value of 1 in the original matrix
-            group_matrix[np.where(group_matrix[:, column] == 1)[0], column] = column_groups[column]
 
-    # Now find rows that have different group labels in them, and add them to a list of rows to keep.
-    rows_for_bridges = []
-    for row in range(group_matrix.shape[0]):
-        if len(np.unique(group_matrix[row, :])) >2:
-            rows_for_bridges.append(row)
 
-    #Create a subsetted matrix where columns are the island groups and rows are the gene bridges  
-    bridge_matrix = np.zeros((len(rows_for_bridges), len(disjointed_groups)), dtype = float)
-    print(f"bridge matrix is {len(rows_for_bridges)} x {len(disjointed_groups)}")
-    for i, row in tqdm(enumerate(rows_for_bridges), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]", total = len(rows_for_bridges)):
-        for j, group in enumerate(disjointed_groups):
-            covered_species_count = sum(1 for column, group_label in column_groups.items() if group_matrix[row, column] == group_label and group_label == j+1)
-            total_species_count = sum(1 for column, group_label in column_groups.items() if group_label == j+1)
-            bridge_matrix[i][j] = covered_species_count/total_species_count
-    print(f"bridge matrix is {len(rows_for_bridges)} x {len(disjointed_groups)}")
 
-    bridges_to_use = greedy_cluster(bridge_matrix, "groups", 10)  #No idea why I decided on 10
 
-    # Map the indices from the condensed matrix back to the original matrix
-    bridges_to_use = [rows_for_bridges[idx] for idx in bridges_to_use]
 
-    return bridges_to_use
+
 
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
-    #parent_parser.add_argument('--debug', help='output debug information', action="store_true")
-    #parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
     parent_parser.add_argument('--cluster-fasta-files', help='fasta file locations', required=True)
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
     parent_parser.add_argument('--disjoint-iterations', help='Check for, and attempt to resolve, disjointed species groups this many times', type=int, default = 1)
@@ -203,12 +152,6 @@ if __name__ == '__main__':
 
     args = parent_parser.parse_args()
 
-    # Setup logging
-    #if args.debug:
-    #    loglevel = logging.DEBUG
-    #elif args.quiet:
-    #    loglevel = logging.ERROR
-    #else:
     loglevel = logging.INFO
     logging.basicConfig(level=loglevel, format='\033[94m%(asctime)s %(levelname)s\033[0m: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
 
@@ -226,36 +169,21 @@ if __name__ == '__main__':
     logging.info(f"Building empty gene presence matrix")
     gene_presence_matrix = np.zeros([len(all_cluster_files), len(species_names)], dtype=int)
     logging.info(f"Empty matrix has {gene_presence_matrix.shape[0]} rows (genes) and {gene_presence_matrix.shape[1]} columns (species)")
-    #print(np.shape(gene_presence_matrix))
 
     logging.info(f"Populating gene presence matrix")
-    gene_presence_matrix = populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names)
+    gene_presence_matrix = populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names, args.threads)
     #print(gene_presence_matrix)
 
-    # Create a list of row indices that will be used for coverage 
-    chosen_genes = greedy_cluster(gene_presence_matrix, "species", args.min_covers)
+    chosen_rows, cooccurrence_matrix = get_genes(gene_presence_matrix, species_names, args.threads)
 
-    # Get matrix with just chosen genes
-    final_matrix = gene_presence_matrix[chosen_genes]
-    
-    # Find possible disjointed groups of species
-    logging.info(f"Assessing coverage of species")
-    for i in range(args.disjoint_iterations):
-        disjointed_groups = identify_disjointed_groups(final_matrix)
+    print(chosen_rows)
+    print(cooccurrence_matrix)
 
-        # Find bridges between disjointed species groups if they exist
-        if len(disjointed_groups) > 1:
-            logging.info(f"Disjointed sets of gene groupings (isolated islands of species with no shared genes with those of other islands): {disjointed_groups}")
-            logging.info(f"Attempting to bridge disjointed groups of species")
-            bridges_to_use = identify_bridges(disjointed_groups, gene_presence_matrix)
-            chosen_genes = chosen_genes + bridges_to_use
-        else:
-            logging.info(f"No disjointed groups of species found")
 
-    final_matrix = gene_presence_matrix[chosen_genes]
+    final_matrix = gene_presence_matrix[chosen_rows]
 
     # Convert the indices of the genes to use to the actual gene names
-    final_genes = [all_cluster_files[i] for i in chosen_genes]
+    final_genes = [all_cluster_files[i] for i in chosen_rows]
     with open(os.path.join(args.output_directory, '4_subsetted_clusters/orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
@@ -287,6 +215,8 @@ if __name__ == '__main__':
     ## Get sizes
     logging.info(f"Original matrix size: {asizeof.asizeof(gene_presence_matrix)/1000000} MB")
     logging.info(f"Final matrix size: {asizeof.asizeof(final_matrix)/1000000} MB")
+    logging.info(f"temp matrix size: {asizeof.asizeof(cooccurrence_matrix)/1000000} MB")
+    logging.info(f"Cooccurrence matrix size: {asizeof.asizeof(cooccurrence_matrix)/1000000} MB")
     logging.info(f"species names size: {asizeof.asizeof(species_names)/1000000} MB")
     logging.info(f"cluster files size: {asizeof.asizeof(all_cluster_files)/1000000} MB")
 
