@@ -62,10 +62,10 @@ rule align_clusters:
         done = touch(f'{output_directory}/done/6_alignments_done/'+'{group}.done'),
     conda:
         "envs/famsa.yml" 
-    threads: 4
+    threads: 2
     resources:
-        mem_mb = 8000, # Very overkill... maybe ?
-        runtime = "1w",
+        mem_mb = 6000, # Very overkill... maybe ?
+        runtime = "2d",
     log:
         f'{output_directory}/'+'logs/6_alignments/{group}.log'
     benchmark:
@@ -124,7 +124,7 @@ rule gene_trees_done:
 
 rule validate_gene_trees:
     input:
-        f'{output_directory}/done/8_gene_trees_done.done'),
+        f'{output_directory}/done/8_gene_trees_done.done',
     output:
         touch(f"{output_directory}/done/8.5_gene_trees_validated.done"),
     conda:
@@ -165,12 +165,14 @@ rule alerax:
     benchmark:
         f'{output_directory}/'+'benchmarks/10_alerax.txt'
     conda:
-        "envs/alerax-v1.0.yml"
+        "generax-v2.0.4"
     log:
         f'{output_directory}/'+'logs/10_alerax.log'
     shell:
-        'mpiexec -np {threads} /home/n10461116/git/Better_Alerax/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
-        
+        #'mpiexec -np {threads} /home/n10461116/git/Better_Alerax/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
+        #'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'
+        'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'
+
 rule prep_for_tax2tree:
     input:
         {taxonomies}

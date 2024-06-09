@@ -85,15 +85,15 @@ rule reduce_cluster_count_choosing:
         f'{output_directory}/'+'logs/4_reduce_cluster_count_choice.log'
     resources:
         runtime = "2d",
-        mem_mb = 80000, #Bacilli used ~30GB so this is overkill but at least it won't crash
+        mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
     threads:
-        16
+        1
     params:
         cluster_dir = f'{output_directory}/3_orthology_clusters_before_reduction',
         min_genes = min_genes,
     shell:
         """
-        {subset_clusters} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --exclude-multiple-copy-genes True --output-directory {output_directory} --threads {threads} 2> {log}
+        {subset_clusters} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --exclude-multiple-copy-genes True --output-directory {output_directory} 2> {log}
         """
 
 rule reduce_cluster_count_softlink:
