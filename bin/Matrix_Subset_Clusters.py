@@ -3,206 +3,185 @@
 import argparse
 import datetime
 import logging
-from tqdm import tqdm, utils
-from concurrent.futures import ThreadPoolExecutor
-import sys
-import os
 import numpy as np
+import os
 import pandas as pd
 import re
-from pympler import asizeof
 from collections import defaultdict
-from itertools import combinations
-from joblib import Parallel, delayed
+from pympler import asizeof
+from tqdm import tqdm, utils
 
-sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path
 
-# Make a nicely formatted progress bar.
-def get_custom_prefix():
-    current_time = f"{datetime.datetime.now().strftime("%Y/%m/%d %I:%M:%S %p")} INFO"
-    return current_time
-    
-#Read each fasta file
-#Get the species names from the fasta file's headings by looking for writing before "_" in lines starting with ">"
-#Add each species name to a set containing all the species names
-#Convert the species names set to a list so we can alphabetise it
-def get_species_name_from_file(file, pattern):
-    species_names = set()
-    with open(file, "r") as f:
-        for line in f:
-            match = pattern.match(line)
-            if match:
-                species_names.add(match.group(1))
-    return species_names
 
-def get_species_names_list(all_cluster_files, threads):
+# Get a list of all the unique species names in the cluster files.
+def get_species_names_list(all_cluster_files):
     species_names = set()
     pattern = re.compile(r'^>([^_]+)')
-    with ThreadPoolExecutor(max_workers = threads) as executor:
-        jobs = [executor.submit(get_species_name_from_file, file, pattern) for file in all_cluster_files]
-        for job in tqdm(jobs, bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
-            species_names.update(job.result())
-        return sorted(list(species_names))
+    for file in tqdm(all_cluster_files):
+        with open(file, "r") as f:
+            reader = f.read().splitlines()
+            species_names.update({pattern.match(line).group(1) for line in reader if pattern.match(line)})
+    return sorted(list(species_names))
+
+
 
 #For every species name in each cluster file:
-    #Check if the file is going to be excluded due to multiple copy genes
+    #Check if the file is going to be excluded due to multiple copy genes (if it has more than 4 repeats for a single species)
     #Get index of species name in species_names list and index of gene in all_cluster_files list.
     #Set matching row/column in matrix to 1. 
 #(Technically, the matrix itself does not have any indication for where the species names are, but the species_names list is ordered the same as the columns in the matrix, so the index of the species name in the list is the same as the column in the matrix. Same for the rows.)
-def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names, threads):
+def populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names, exclude_multiple_copy_genes):
     species_index_map = {name: i for i, name in enumerate(species_names)} # Map species names to indices
     pattern = re.compile(r'^>([^_]+)')
 
-
-    def process_file(file):
+    for file in tqdm(all_cluster_files):
         gene_index = all_cluster_files.index(file)
-        species_gene_counts = defaultdict(int)  # Count each occurence of a species per file (for identifying multiple copy genes)
+        species_gene_counts = defaultdict(int)
         with open(file, "r") as f:
-            for line in f:
+            reader = f.read().splitlines()
+            for line in reader:
                 if pattern.match(line):
-                    species_name = pattern.match(line).group(1)
-                    species_gene_counts[species_name] += 1 # Count species occurences
-
-                    # Exclude multiple copy genes if specified
-                    if args.exclude_multiple_copy_genes and species_gene_counts[species_name] > 1:
+                    species_gene_counts[pattern.match(line).group(1)] += 1
+                    if exclude_multiple_copy_genes and max(species_gene_counts.values()) > 3:
                         break
-            
-            # Add file information to matrix
             else:
                 for species_name, count in species_gene_counts.items():
                     species_index = species_index_map.get(species_name)
                     gene_presence_matrix[gene_index][species_index] = 1
     
-    with ThreadPoolExecutor(max_workers = threads) as executor:
-        list(tqdm(executor.map(process_file, all_cluster_files), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]", total = len(all_cluster_files)))
-        
     return gene_presence_matrix
 
-def greedy_cluster(matrix, members, min_covers):
-    rows_to_use_indices = []
-    for i in range(min_covers):
 
-        modified_gene_presence_matrix = matrix.copy()
 
-        # Eliminate genes that have already been selected by making them all 0 (in the modified matrix only, not the original matrix)
-        for row_index in rows_to_use_indices:
-            modified_gene_presence_matrix[row_index] = 0
-        
-        # Check if all the genes shared from {ABC} have been used or not?
-        # I.e.: it's nice to say "we'll get 500 genes of each species", but if there's one species that only shared 2 genes total, it needs to be excluded from the "keep looping till 500 genes whoo!!" system once its personal limit is reached otherwise it loops forever...
-        modified_gene_presence_matrix = np.delete(modified_gene_presence_matrix, np.where(np.sum(modified_gene_presence_matrix, axis = 0) == 0), axis = 1)
+# Generate all possible species pairs, then subset for which pairs actually share genes, then determine memory limits
+def get_matching_pairs(matrix, species, all_cluster_files):
+    logging.info("Calculating which species pairs share genes")
+    shared_genes_matrix = np.dot(matrix.T, matrix)
+    logging.info("Finding valid species pairs")
+    species_pairs = np.argwhere(shared_genes_matrix > 0)
+    species_pairs = species_pairs[species_pairs[:, 0] < species_pairs[:, 1]]
+    matching_pairs = [(pair[0], pair[1]) for pair in species_pairs]
+    logging.info(f"Found {len(matching_pairs)} species pairs that share minimum one gene")
 
-        target = modified_gene_presence_matrix.shape[1]
-        if target == 0:
-            break
-        score = 0
-        best_row = None
-        logging.info(f"Iteration {i+1}/{min_covers}: Finding genes that cover the most {members}. Target is to cover {target} {members}")
+    #Calculate number of rows/columns allowed to be loaded at once using formula (r = (100)/(column_pairs / 1000000000)) Then subtract an extra 15% to be safe
+    r1 = (100)/(len(matching_pairs) / 1000000000)
+    r = min(int(r1) - int(r1 * 0.15), len(all_cluster_files))
+    c1 = (100)/(len(all_cluster_files) / 1000000000)
+    c = min(int(c1) - int(c1 * 0.15), len(matching_pairs))
+    logging.info(f"To avoid using more than 100GB of memory on the cooccurrence matrix, able to load {r}/{len(all_cluster_files)} rows and all columns at once; and {c}/{len(matching_pairs)} columns and all rows at once")
 
-        # While not all species are covered, keep adding the gene that covers the most species to the list of genes to use
-        while score < target:
-
-            # Remove the species that have been selected from the modified matrix, as we want to focus on covering the other species now
-            if best_row is not None:
-                modified_gene_presence_matrix = np.delete(modified_gene_presence_matrix, np.where(modified_gene_presence_matrix[best_row] == 1), axis=1)
-            
-            # Get the gene that covers the most species (Get sum of each row using new matrix variable, and retrieve the row with the biggest sum (in the event of multiple rows having maxed values, it will pick the first one))
-            if members == "species":
-                best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis=1))
-            else:
-                best_row = np.argmax(np.sum(modified_gene_presence_matrix, axis = 1) - (1.5 * np.std(modified_gene_presence_matrix, axis = 1)))
-            
-            score = score + np.count_nonzero(modified_gene_presence_matrix[best_row])
-            logging.info(f"Iteration {i+1}/{min_covers}: The selected gene (row {best_row}) covers {np.sum(modified_gene_presence_matrix[best_row])} {members}; total score is now {score}, {target - score} short of target {target}")
-            rows_to_use_indices.append(best_row)
-    return rows_to_use_indices
-
-def check_pair(pair, i, matches):
-    if np.any(matches[:, i]):
-        return pair
-    return None
+    return matching_pairs, r, c
 
 
 
+# Update the results matrix + zero out the chosen row in the gene presence matrix, so it can't be chosen again
+def update_results_matrix(original_matrix, current_representation, pairs, row_index):
+    chosen_row = original_matrix[row_index]
+    pairwise_columns = []
+    for column1, column2 in pairs:
+        pairwise_columns.append(np.logical_and(chosen_row[column1], chosen_row[column2]))
+    cooccurrence_matrix = np.column_stack(pairwise_columns)
+    current_representation = np.add(current_representation, cooccurrence_matrix)
+    original_matrix[row_index] = 0
+    return original_matrix, current_representation
 
 
 
+# Get underrepresented species pairs
+def get_underrepresented_species_pairs(underrepresented_species_pairs, matching_pairs, gene_presence_matrix_bool, current_representation, chosen_rows):
+    matching_rows_set = set()
+
+    for underepresented_pair in tqdm(underrepresented_species_pairs[0]):
+        col1, col2 = matching_pairs[underepresented_pair]
+        matching_rows = np.where(np.logical_and(gene_presence_matrix_bool[:, col1], gene_presence_matrix_bool[:, col2]))[0]
+        matching_rows_set.update(matching_rows)
+    matching_rows_list = list(matching_rows_set)
+
+    for row in tqdm(matching_rows_list):
+        chosen_rows.append(row)
+        gene_presence_matrix_bool, current_representation = update_results_matrix(gene_presence_matrix_bool, current_representation, matching_pairs, row)
+    return chosen_rows, gene_presence_matrix_bool, current_representation
 
 
 
+# Build the cooccurrence matrix for a subset of the columns, and get column totals (how many genes do the pairs share)
+def build_column_cooccurrence_matrix(matrix, current_representation, pairs, min_covers, chunk_size):
+    col_sums = np.zeros([len(pairs)], dtype=int)
+    for start_chunk in tqdm(range(0, len(pairs), chunk_size)):
+        end_chunk = min(start_chunk + chunk_size, len(pairs))
+        pairs_chunk = pairs[start_chunk:end_chunk]
+        cooccurrence_matrix = np.logical_and(matrix[:, [pair[0] for pair in pairs_chunk]], matrix[:, [pair[1] for pair in pairs_chunk]])
+        col_sums[start_chunk:end_chunk] = np.sum(cooccurrence_matrix, axis=0)
+    return col_sums
 
 
 
+# Build the cooccurrence matrix for a subset of rows and get the row totals (how many pairs does the row connect)
+def build_row_cooccurrence_matrix(matrix, current_representation, pairs, min_covers, chunk_size):
+    all_scores = []
+    needed_pairs = np.where(current_representation < min_covers)[1]
+    pairs = [pairs[i] for i in needed_pairs]
+    for start_chunk in tqdm(range(0, len(matrix), chunk_size)):
+        end_chunk = min(start_chunk + chunk_size, len(matrix))
+        matrix_chunk = matrix.copy()[start_chunk:end_chunk, :]
+        cooccurrence_matrix = np.logical_and(matrix_chunk[:, [pair[0] for pair in pairs]], matrix_chunk[:, [pair[1] for pair in pairs]])
+        chunk_scores = np.sum(cooccurrence_matrix, axis=1)
+        all_scores.extend(chunk_scores)
+    return all_scores
 
 
 
+def get_genes(gene_presence_matrix, species_names, min_covers, all_cluster_files):
+    # Get species pairs + figure out memory constraints
+    gene_presence_matrix_bool = gene_presence_matrix.copy()
+    matching_pairs, r, c = get_matching_pairs(gene_presence_matrix_bool, species_names, all_cluster_files)
 
-
-
-
-
-
-
-
-
-
-
-
-
-
-def get_genes(gene_presence_matrix, species_names, threads):
-    
-    # Create score calculation function
-    def calculate_score(gene_presence_matrix_copy, cooccurrence_matrix, i, scores):
-        row = gene_presence_matrix_copy[i]
-        rowmatrix = np.triu(np.outer(row, row), k = 1)
-        tempmatrix = np.add(cooccurrence_matrix.copy(), rowmatrix)
-
-        change_score = 0
-        for j in scores:
-            change_score = change_score + ((5-j) * (np.sum((cooccurrence_matrix == j) & (tempmatrix == j +1)))) 
-        base_score = np.sum(rowmatrix)
-
-        return change_score, base_score
-
-
-    def get_scores(gene_presence_matrix_copy, coccurrence_matrix, scores, threads):
-            row_1 = [1]
-            with ThreadPoolExecutor(max_workers=threads) as executor:
-                futures = [executor.submit(calculate_score, gene_presence_matrix_copy, cooccurrence_matrix, i, scores) for i in range(len(gene_presence_matrix))]
-                for future in futures:
-                    change_score, base_score = future.result()
-                    change_scores.append(change_score)
-                    base_scores.append(base_score)
-            return change_scores, base_scores
-
-    # First, make a second matrix, which is a cooccurrence matrix
-    cooccurrence_matrix = np.zeros([len(species_names), len(species_names)], dtype=int)
-
-    # Set up things
+    # Create empty results variables
     chosen_rows = []
-    scores = [0, 1, 2, 3, 4]
-    gene_presence_matrix_copy = gene_presence_matrix.copy()
-    logging.info(f"Calculating pairwise coverage scores for each gene")
-
-    # For however many genes I want... 
-    for i in tqdm(range(args.min_covers), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
-        base_scores = []
-        change_scores = []
-        change_scores, base_scores = get_scores(gene_presence_matrix_copy, cooccurrence_matrix, scores, threads)
+    current_representation = np.zeros([1, len(matching_pairs)], dtype=int)
     
-        if(max(change_scores) == 0):
-            score = base_scores.index(max(base_scores))
+    # Start a loop going through all the columns to find the maximum coverage scores available for each species pair
+    logging.info(f"Analysing maximum coverage scores available for each species pair")
+    col_sums = build_column_cooccurrence_matrix(gene_presence_matrix_bool, current_representation, matching_pairs, min_covers, c,)
+    
+    # If there are any species pairs that will not reach the minimum cover, immediately add the genes that will cover them
+    underrepresented_species_pairs = np.where(col_sums < min_covers)
+    
+    if len(underrepresented_species_pairs[0]) > 0:
+        logging.info(f"Adding the gene/s shared by species pair/s that will not otherwise meet the minimum cover ({len(underrepresented_species_pairs[0])} pair/s)")
+        current_representation = np.where(col_sums < min_covers, min_covers - col_sums, current_representation) # Lie and say "just need XYZ more genes before these pairs are done :) they're definitely at the minimum coverage :P"
+        chosen_rows, gene_presence_matrix_bool, current_representation = get_underrepresented_species_pairs(underrepresented_species_pairs, matching_pairs, gene_presence_matrix_bool, current_representation, chosen_rows)
+        logging.info(f"Added {len(chosen_rows)} genes to cover the underrepresented species pairs")
+    
+    # Establish a while loop to keep going until all species pairs have reached the minimum cover
+    logging.info(f"Establishing a while loop to keep going until all species pairs have reached the minimum cover")
+    i = 1
+    while np.any(current_representation < min_covers):
+        # Create a loop for each chunk of rows
+        logging.info(f"Analysing the row chunks")
+        all_scores = build_row_cooccurrence_matrix(gene_presence_matrix_bool, current_representation, matching_pairs, min_covers, r)
+            
+        if i == 1:
+            # Select the min_covers biggest scores for the first iteration
+            max_scores = np.argpartition(all_scores, -min_covers)[-min_covers:]
+            chosen_rows.extend(max_scores)
+            printable_scores = max_scores.tolist()
+            sum = 0
+            for score in max_scores:
+                gene_presence_matrix_copy, current_representation = update_results_matrix(gene_presence_matrix_bool, current_representation, matching_pairs, score)
+                sum += all_scores[score]
+            logging.info(f"Iteration {i}: chose {min_covers} genes (rows {printable_scores}) which cover {sum} species pairs; now {np.count_nonzero(current_representation >= min_covers)} species pairs have reached the minimum coverage ({min_covers}) using {len(chosen_rows)} genes")
+
         else:
-            score = change_scores.index(max(change_scores))
+            # Get the row with the biggest score and update the results
+            max_score = np.argmax(all_scores)
+            chosen_rows.append(max_score)
+            gene_presence_matrix_copy, current_representation = update_results_matrix(gene_presence_matrix_bool, current_representation, matching_pairs, max_score)
+            logging.info(f"Iteration {i}: chosen gene (row {max_score}) covers {all_scores[max_score]} species pair/s; now {np.count_nonzero(current_representation >= min_covers)} species pairs have reached the minimum coverage ({min_covers}) using {len(chosen_rows)} genes")
+        
+        i += 1
 
-        chosen_rows.append(score)
-        cooccurrence_matrix = np.add(cooccurrence_matrix, np.triu(np.outer(gene_presence_matrix_copy[score], gene_presence_matrix_copy[score]), k = 1))
-
-        # Make chosen row values = 0 of original matrix
-        gene_presence_matrix_copy[score] = 0
-
-    return chosen_rows, cooccurrence_matrix
+    return chosen_rows
 
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
@@ -210,13 +189,12 @@ if __name__ == '__main__':
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
     parent_parser.add_argument('--disjoint-iterations', help='Check for, and attempt to resolve, disjointed species groups this many times', type=int, default = 1)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
-    parent_parser.add_argument('--threads', help='how many threads to use during initial file reading and species list building', type=int, default = 1)
     parent_parser.add_argument('--exclude-multiple-copy-genes', help='Whether to include multiple copy genes (False), or only use single copy genes (True)', default = False)
 
     args = parent_parser.parse_args()
 
     loglevel = logging.INFO
-    logging.basicConfig(level=loglevel, format='\033[94m%(asctime)s %(levelname)s\033[0m: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+    logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
 
     # Read in clusters from clusters directory
     fasta_path = args.cluster_fasta_files
@@ -226,125 +204,28 @@ if __name__ == '__main__':
 
     #Build the matrix using species names (columns) and gene groups (rows) 
     logging.info(f"Building list of unique species names from cluster files")
-    species_names = get_species_names_list(all_cluster_files, args.threads)
+    species_names = get_species_names_list(all_cluster_files)
     logging.info(f"Found {len(species_names)} species")
-    
+
     logging.info(f"Building empty gene presence matrix")
-    gene_presence_matrix = np.zeros([len(all_cluster_files), len(species_names)], dtype=int)
+    gene_presence_matrix = np.zeros([len(all_cluster_files), len(species_names)], dtype=bool)
     logging.info(f"Empty matrix has {gene_presence_matrix.shape[0]} rows (genes) and {gene_presence_matrix.shape[1]} columns (species)")
 
     logging.info(f"Populating gene presence matrix")
-    gene_presence_matrix = populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names, args.threads)
-    #print(gene_presence_matrix)
+    gene_presence_matrix = populate_gene_presence_matrix(all_cluster_files, gene_presence_matrix, species_names, args.exclude_multiple_copy_genes)
 
-    # First round of genes to keep
-    logging.info(f"Doing first round of greedy clustering to find genes to keep")
-    chosen_rows = greedy_cluster(gene_presence_matrix, "species", args.min_covers)
-
-    #chosen_rows, cooccurrence_matrix = get_genes(gene_presence_matrix, species_names, args.threads)
-
-    #print(chosen_rows)
-    #print(cooccurrence_matrix)
-
+    # Analyse matrix to find the genes that cover the most species pairs
+    logging.info(f"Analysing matrix to find the fewest genes to cover the most species pairs")
+    chosen_rows = get_genes(gene_presence_matrix, species_names, args.min_covers, all_cluster_files)
+    logging.info(f"{len(chosen_rows)} genes have been chosen to cover the species pairs, with each pair having (where possible) a minimum of {args.min_covers} genes linking them together")
 
     final_matrix = gene_presence_matrix[chosen_rows]
-
-    # Make a cooccurrence matrix from the final matrix
-    cooccurrence_matrix = np.zeros([len(species_names), len(species_names)], dtype=int)
-
-    # For each gene in the final matrix, add the cooccurrence matrix to the cooccurrence matrix
-    logging.info(f"Building cooccurrence matrix")
-    for gene in final_matrix:
-        cooccurrence_matrix = np.add(cooccurrence_matrix, np.triu(np.outer(gene, gene), k = 1))
-
-    #Generate all possible combinations of species
-    column_pairs = list(combinations(range(len(species_names)), 2))
-
-    #Create a copy of the original matrix and Convert original matrix to boolean
-    gene_presence_matrix_bool = gene_presence_matrix.copy()
-    gene_presence_matrix_bool = gene_presence_matrix_bool.astype(bool)
-
-    # Filter pairs to only ones that exist in the data...
-    column_pairs_filtered = []
-    logging.info(f"Found {len(column_pairs)} possible species pairs, filtering to only pairs that share at least one gene")
-    column_pairs = np.array(column_pairs)
-    #matches = np.any(gene_presence_matrix_bool[:, column_pairs[:, 0]] & gene_presence_matrix_bool[:, column_pairs[:, 1]], axis = 1)
-    #print(matches)
-    #column_pairs_filtered = column_pairs[matches]
-    #column_pairs_filtered = [(i, j) for (i, j), match in zip(column_pairs, matches.tolist()) if match]
-
-
-
-
-
-
-    logging.info(f"Original matrix size: {asizeof.asizeof(gene_presence_matrix)/1000000} MB")
-    logging.info(f"Binarised matrix size: {asizeof.asizeof(gene_presence_matrix_bool)/1000000} MB")
-    exit()
-    # Split into chunks to avoid memory issues
-    num_pairs = len(column_pairs)
-    split_size = 500000
-    num_splits = (num_pairs + split_size - 1) // split_size
-
-    logging.info(f"Splitting into {num_splits} chunks of maximum {split_size} pairs each")
-    for split_index in range(num_splits):
-        start_index = split_index * split_size
-        end_index = min((split_index + 1) * split_size, num_pairs)
-        split_pairs = column_pairs[start_index:end_index]
-
-        split_matches = np.logical_and(gene_presence_matrix_bool[:, split_pairs[:, 0]], gene_presence_matrix_bool[:, split_pairs[:, 1]])
-
-        matching_pairs = Parallel(n_jobs=args.threads)(delayed(check_pair)(pair, i, split_matches) for i, pair in enumerate(split_pairs))
-        column_pairs_filtered += [pair for pair in matching_pairs if pair is not None]
-        logging.info(f"Chunk {split_index + 1}/{num_splits} done, {len(column_pairs_filtered)} valid pairs found so far out of {end_index} total pairs")
-
-    logging.info(f"Filtered to {len(column_pairs_filtered)} column pairs from {column_pairs.shape[0]} total pairs ({len(column_pairs_filtered)/column_pairs.shape[0]*100:.2f}%)")
-
-
-    # Make empty matrix to see if ram is an issue
-    #gene_pairs_matrix = np.zeros([len(all_cluster_files), len(column_pairs_filtered)], dtype=int)
-
-    # Loop through the cooccurrence matrix and check if there are pairs with data 5 or above, and save it to a list in the order (row, column)
-    logging.info("Finding pairs that are already highly represented in the chosen genes")
-    high_cooccurrence_pairs = []
-    for i, j in column_pairs_filtered:
-        if cooccurrence_matrix[i, j] >= 5:
-            high_cooccurrence_pairs.append((i, j))
-
-    # Subtract high cooccurrence pairs from column pairs
-    column_pairs_filtered = list(set(column_pairs_filtered) - set(high_cooccurrence_pairs))
-
-    logging.info(f"Filtered to {len(column_pairs_filtered)} column pairs from {len(column_pairs)} total pairs ({len(column_pairs_filtered)/len(column_pairs)*100:.2f}%)")
-    # Build pairwise cooccurrence matrix for each gene using filtered pairs
-    gene_pairs_matrix = np.zeros([len(all_cluster_files), len(column_pairs_filtered)], dtype=int)
-    for i, (species1, species2) in tqdm(enumerate(column_pairs_filtered), total = len(column_pairs_filtered), bar_format="\033[94m"+ get_custom_prefix() + "\033[0m: {bar}|\033[94m{n_fmt}/{total_fmt} {percentage:3.0f}% [{elapsed} {rate_fmt}{postfix}]"):
-        gene_pairs_matrix[:, i] = gene_presence_matrix[:, species1] & gene_presence_matrix[:, species2]
-    
-    logging.info(f"Gene pairs matrix has {gene_pairs_matrix.shape[0]} rows (genes) and {gene_pairs_matrix.shape[1]} columns (underrepresented pairs)")
-
-    # Get the genes that cover the most pairs
-    logging.info(f"Doing second round of greedy clustering to find more genes to keep")
-    # Edit: modify gene presence matrix so genes that have already been selected are not selected again
-    for row_index in chosen_rows:
-        gene_pairs_matrix[row_index] = 0
-    chosen_rows_pairs = greedy_cluster(gene_pairs_matrix, "pairs", args.min_covers)
-   
-    # Combine the two sets of genes to keep
-    logging.info(f"Found {len(chosen_rows_pairs)} genes to keep from the second round of greedy clustering. Combining with the first round's ({len(chosen_rows)}); total number of genes to keep is {len(chosen_rows) + len(chosen_rows_pairs)}")
-    chosen_rows = list(set(chosen_rows + chosen_rows_pairs))
-    final_matrix = gene_presence_matrix[chosen_rows]
-
-
-
-
-
-
 
     # Convert the indices of the genes to use to the actual gene names
     output_directory = os.path.join(args.output_directory, '4_subsetted_clusters')
     os.makedirs(output_directory, exist_ok=True)
     final_genes = [all_cluster_files[i] for i in chosen_rows]
-    with open(os.path.join(output_directory, 'orthology_clusters_subset'), 'w') as file:
+    with open(os.path.join(args.output_directory, '4_subsetted_clusters/orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
 
@@ -375,7 +256,6 @@ if __name__ == '__main__':
     ## Get sizes
     logging.info(f"Original matrix size: {asizeof.asizeof(gene_presence_matrix)/1000000} MB")
     logging.info(f"Final matrix size: {asizeof.asizeof(final_matrix)/1000000} MB")
-    #logging.info(f"Cooccurrence matrix size: {asizeof.asizeof(cooccurrence_matrix)/1000000} MB")
     logging.info(f"species names size: {asizeof.asizeof(species_names)/1000000} MB")
     logging.info(f"cluster files size: {asizeof.asizeof(all_cluster_files)/1000000} MB")
 

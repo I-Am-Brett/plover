@@ -1,0 +1,114 @@
+FUNCTION GetUniqueNames
+BEGIN 
+    SET speciesNames as an empty set
+    FOR each fastaFile in the directory
+        FOR each line in fastaFile that starts with ">"
+            ADD the species name to speciesNames set
+    SET speciesNames as a sorted list
+END
+
+
+FUNCTION PopulateGenePresenceMatrix
+BEGIN
+    CREATE a mapping between speciesNames and their index in the genePresenceMatrix
+    FOR each fastaFile in the directory
+        SET speciesCount as an empty dictionary
+        FOR each line in fastaFile
+            IF the line starts with ">"
+                INCREMENT the count for the matching species in speciesCount by 1
+                IF any species in speciesCount has a count of 4 or more AND the user is excluding multiple copy genes
+                    SKIP to the next file
+                ELSE 
+                    SET the cell in genePresenceMatrix at [row, column] [gene, species] to 1
+END
+
+
+FUNCTION GetMatchingPairs
+BEGIN
+    MULTIPLY genePresenceMatrix by its transpose
+    ADD all cells in the multiplied matrix that are 1 to a list (indicating at least one gene shared by both species)
+    EXCLUDE all diagonal comparisons (where a species is compared with itself)
+    TRANSLATE the list of matrix coordinates to a list of pairs with at least one gene shared by both species
+    COMPUTE the maximum number of rows and columns allowed to be loaded for the cooccurrence matrix at once, given a RAM restriction of ~100GB
+END
+
+
+FUNCTION UpdateResultsMatrix
+BEGIN 
+    SET the row being updated as the chosen row
+    BUILD a one-line cooccurrence matrix for the chosen row
+    ADD the values of the one-line matrix to the identically-shaped scoring matrix
+    SET the chosen row to zero in the original matrix so it is not selected again
+END
+
+
+Function GetUnderrepresentedSpeciesPairs
+BEGIN
+    SET empty matchingRows set
+    FOR every pair of species that do not have the minimum number of shared genes
+        GET every row in the gene presence matrix that has a True value in both of the species' columns.
+        ADD the selected row's index number to the matchingRowsSet
+    CONVERT matchingRows to a list
+    FOR every rowNumber in the matchingRows
+        ADD the rowNumber to the chosenGenes list
+        CALL UpdateResultsMatrix
+
+
+FUNCTION GetColumnCounts
+BEGIN
+    SET columnCounts as an empty one-line matrix with as many columns as there are pairs of species with a shared gene
+    FOR each chunk of columns able to be loaded at once
+        BUILD a cooccurrence matrix for all the rows
+        SUM each column (count how many genes are shared between each pair)
+        UPDATE the matching cells in columnCounts with the sum of shared genes for that pair
+END
+
+
+FUNCTION GetRowCounts
+BEGIN
+    SET scoringList as an empty list
+    IDENTIFY pairs that have not yet reached the minimum coverage amount
+    FOR each chunk of rows able to be loaded at once
+        BUILD a cooccurrence matrix for all the pairs that have not reached the minimum coverage amount
+        SUM each row (count how many pairs are linked by the gene)
+        ADD the row sums to scoringList
+END
+
+
+FUNCTION FindGenesToAdd
+BEGIN 
+    SET chosenGenes as an empty list
+    INITIALIZE resultsMatrix to track how many genes are linking each species pair
+    CALL GetMatchingPairs
+
+    CALL GetColumnCounts
+    GET species pairs that do not meet the minimum threshold of shared genes
+    IF there are any species pairs that will not meet the minimum threshold
+        UPDATE the scoring matrix
+        CALL GetUnderrepresentedSpeciesPairs
+    
+    WHILE any species pair does not meet the minimum coverage threshold using the selected genes
+        CALL GetRowCounts
+        IF first iteration of the loop
+            SELECT the top x rows with the highest counts, where x is the minimum threshold of shared genes
+            FOR each selected gene
+                CALL UpdateResultsMatrix
+        ELSE
+            SELECT the row with the highest count
+            CALL UpdateResultsMatrix
+END
+
+
+FUNCTION main
+BEGIN
+    GET all fasta files in the designated directory
+    CALL GetUniqueNames
+    INITIALIZE genePresenceMatrix as a numpy boolean array with dimensions [rows, columns] [number of genes, number of species]
+    CALL PopulateGenePresenceMatrix
+    CALL FindGenesToAdd
+
+    SET finalMatrix as the subset of genePresenceMatrix containing only the chosen rows
+    WRITE the chosen rows to an output file in the output directory
+    CALCULATE coverage statistics
+    WRITE the original and final gene presence matrices to the output directory
+END
