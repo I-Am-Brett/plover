@@ -185,9 +185,8 @@ def get_genes(gene_presence_matrix, species_names, min_covers, all_cluster_files
 
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
-    parent_parser.add_argument('--cluster-fasta-files', help='fasta file locations', required=True)
+    parent_parser.add_argument('--cluster-fasta-files', help='fasta file folder location', required=True)
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
-    parent_parser.add_argument('--disjoint-iterations', help='Check for, and attempt to resolve, disjointed species groups this many times', type=int, default = 1)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
     parent_parser.add_argument('--exclude-multiple-copy-genes', help='Whether to include multiple copy genes (False), or only use single copy genes (True)', default = False)
 

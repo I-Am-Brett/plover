@@ -103,9 +103,9 @@ rule gene_trees_lg_g:
         touch(f'{output_directory}/done/8_gene_trees_lg_g_done/'+'{group}.done'),
     conda:
         "envs/iqtree-v2.2.2.9.yml"
-    threads: 4
+    threads: 20
     resources:
-        mem_mb = 8000,
+        mem_mb = 80000,
     log:
         f'{output_directory}/'+'logs/8_gene_trees_lg_g/{group}.log'
     benchmark:
