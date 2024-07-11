@@ -27,10 +27,10 @@ for cluster in cluster_files:
     size = os.path.getsize(cluster)
     # print(cluster, size)
     if size < 10*300: # roughly 10 seqs by 300 amino acids
-        # Do not put more than 100 clusters in any small cluster group
+        # Do not put more than 10 clusters in any small cluster group
         if current_small_cluster not in small_cluster_sizes:
             small_cluster_sizes[current_small_cluster] = 0
-        if small_cluster_sizes[current_small_cluster] > 100:
+        if small_cluster_sizes[current_small_cluster] > 10:
             current_small_cluster += 1
             small_cluster_sizes[current_small_cluster] = 0
         small_cluster_sizes[current_small_cluster] += 1
@@ -39,9 +39,6 @@ for cluster in cluster_files:
         cluster_group = os.path.basename(cluster)
     clusters_by_size[cluster] = cluster_group
     clusters_by_size[os.path.basename(cluster)] = cluster_group
-
-# print('\n'.join([c for c, g in clusters_by_size.items() if clusters_by_size[c] == 'small0']))
-# sys.exit(1)
 
 # print(clusters_by_size)
 print("Found {} clusters and {} groupings".format(len(cluster_files), len(set(clusters_by_size.values()))))
@@ -52,7 +49,6 @@ def get_unaligned_fasta_files_for_group(wildcards):
 
 rule all:
     input:
-        # f'{output_directory}/speciesrax.done',
         f'{output_directory}/12_tax2tree.tree'
 
 rule align_clusters:
@@ -169,8 +165,6 @@ rule alerax:
     log:
         f'{output_directory}/'+'logs/10_alerax.log'
     shell:
-        #'mpiexec -np {threads} /home/n10461116/git/Better_Alerax/AleRax/build/bin/alerax --families {input.families} --species-tree-search HYBRID --species-tree MiniNJ --rec-model UndatedDTL --model-parametrization PER-FAMILY --prune-species-tree --prefix {params.prefix} &> {log}'
-        #'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'
         'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'
 
 rule prep_for_tax2tree:

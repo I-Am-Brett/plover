@@ -164,8 +164,9 @@ def get_genes(gene_presence_matrix, species_names, min_covers, all_cluster_files
         if i == 1:
             # Select the min_covers biggest scores for the first iteration
             max_scores = np.argpartition(all_scores, -min_covers)[-min_covers:]
+            max_scores = [score for score in max_scores if all_scores[score] > 0]
             chosen_rows.extend(max_scores)
-            printable_scores = max_scores.tolist()
+            printable_scores = max_scores
             sum = 0
             for score in max_scores:
                 gene_presence_matrix_copy, current_representation = update_results_matrix(gene_presence_matrix_bool, current_representation, matching_pairs, score)
