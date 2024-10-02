@@ -94,19 +94,8 @@ if __name__ == '__main__':
     family_counter = 1
     for filename in os.listdir(args.clusters_exploded_directory):
         if filename.endswith(".faa"):
-            # logging.info(f"Processing {filename}")
-            # Don't write a mapping file, we just use underscore-separation
-            # with open(os.path.join(args.clusters_exploded_directory, filename)) as f:
-                # mapping_file_path = os.path.join(args.mapping_files_directory, filename.replace('.faa', '.mapping'))
-                # with open(mapping_file_path, 'w') as mapping_file:
-                #     for name, seq, qual in readfq(f):
-                #         genome, gene_id = name.split('~')
-                #         mapping_file.write(f"{name} {genome}\n")
-            gene_tree_path = os.path.join(args.gene_trees_directory, filename+'.aln.contree')
-            # - family_1
-            # starting_gene_tree = gene_tree_path
-            # mapping = mapping_file_path
-            # BUT, don't worry about mapping file, just use underscores now
+            file_base = filename.split('.faa')[0]
+            gene_tree_path = os.path.join(args.gene_trees_directory, file_base+'.contree')
             print(f"- family_{family_counter}")
             print(f"starting_gene_tree = {gene_tree_path}")
             # print(f"mapping = {mapping_file_path}")

@@ -75,9 +75,9 @@ if __name__ == "__main__":
 
     input_folder1 = os.path.join(folder, "5_orthology_clusters")
     output_file1 = os.path.join(folder, "AsterPro3/Map")
-    input_folder2 = os.path.join(folder, "8_gene_trees_lg_g")
+    input_folder2 = os.path.join(folder, "8_gene_trees")
     output_file2 = os.path.join(folder, "AsterPro3/Trees_Full.nwk")
-    input_folder3 = os.path.join(folder, "speciesrax")
+    input_folder3 = os.path.join(folder, "SpeciesRaxes")
     output_file3 = os.path.join(folder, "AsterPro3/Trees_SpeciesRax.nwk")
     input_folder4 = os.path.join(folder, "9_subsets")
     output_file4 = os.path.join(folder, "AsterPro3/Pruned_Trees.nwk")
@@ -103,5 +103,5 @@ if __name__ == "__main__":
 
     extract_and_format_headers(input_folder1, output_file1)
     merge_files(input_folder2, output_file2)
-    merge_speciesrax_files(input_folder3, output_file3)
-    merge_pruned_files(input_folder4, output_file4)
+    #merge_speciesrax_files(input_folder3, output_file3)
+    #merge_pruned_files(input_folder4, output_file4)

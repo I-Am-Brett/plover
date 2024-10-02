@@ -27,10 +27,10 @@ for cluster in cluster_files:
     size = os.path.getsize(cluster)
     # print(cluster, size)
     if size < 10*300: # roughly 10 seqs by 300 amino acids
-        # Do not put more than 10 clusters in any small cluster group
+        # Do not put more than 5 clusters in any small cluster group
         if current_small_cluster not in small_cluster_sizes:
             small_cluster_sizes[current_small_cluster] = 0
-        if small_cluster_sizes[current_small_cluster] > 10:
+        if small_cluster_sizes[current_small_cluster] > 5:
             current_small_cluster += 1
             small_cluster_sizes[current_small_cluster] = 0
         small_cluster_sizes[current_small_cluster] += 1
@@ -96,25 +96,26 @@ rule gene_trees_lg_g:
     input:
         f'{output_directory}/done/7_bmge_done/'+'{group}.done',
     output:
-        touch(f'{output_directory}/done/8_gene_trees_lg_g_done/'+'{group}.done'),
+        touch(f'{output_directory}/done/8_gene_trees_done/'+'{group}.done'),
     conda:
         "envs/iqtree-v2.2.2.9.yml"
     threads: 20
     resources:
         mem_mb = 80000,
     log:
-        f'{output_directory}/'+'logs/8_gene_trees_lg_g/{group}.log'
+        f'{output_directory}/'+'logs/8_gene_trees/{group}.log'
     benchmark:
-        f'{output_directory}/'+'benchmarks/8_gene_trees_lg_g/{group}.txt'
+        f'{output_directory}/'+'benchmarks/8_gene_trees/{group}.txt'
     params:
         output_directory = output_directory,
         stubs = lambda wildcards: '\n'.join([cluster for cluster in cluster_names if clusters_by_size[cluster] == wildcards.group]),
     shell: # This can be a bit annoying. IQTREE fails with non-zero exitstatus when there's a finished tree file, but it's not actually an error.
-        'mkdir -p {params.output_directory}/8_gene_trees_lg_g/ && echo "{params.stubs}" |parallel -j1 iqtree -st AA -s {params.output_directory}/7_bmge/{{}}.bmge.faa -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees_lg_g/{{}}.aln &> {log}'
+        #'mkdir -p {params.output_directory}/8_gene_trees_lg_g/ && echo "{params.stubs}" |parallel -j1 iqtree -st AA -s {params.output_directory}/7_bmge/{{}}.bmge.faa -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees_lg_g/{{}}.aln &> {log}'
+        'mkdir -p {params.output_directory}/8_gene_trees/ && echo "{params.stubs}" |parallel -j1 iqtree -st AA -s {params.output_directory}/7_bmge/{{}}.bmge.faa --redo -keep-ident -nt {threads} -madd LG4X,LG4M,LG+C10,LG+C20,LG+C30,LG+C40,LG+C50,LG+C60,C10,C20,C30,C40,C50,C60 -m TEST -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}}.aln &> {log}'
 
 rule gene_trees_done:
     input:
-        expand(f'{output_directory}/done/8_gene_trees_lg_g_done/'+'{group}.done', group=set(clusters_by_size.values())),
+        expand(f'{output_directory}/done/8_gene_trees_done/'+'{group}.done', group=set(clusters_by_size.values())),
     output:
         done = touch(f'{output_directory}/done/8_gene_trees_done.done'),
 
@@ -136,7 +137,7 @@ rule generate_speciesrax_families:
         families = f'{output_directory}/9_families_alerax.txt',
         families_done = touch(f'{output_directory}/done/9_families_alerax.done'),
     params:
-        gene_trees_directory = f'{output_directory}/8_gene_trees_lg_g',
+        gene_trees_directory = f'{output_directory}/8_gene_trees',
         clusters_exploded_directory = f'{output_directory}/5_orthology_clusters',
     log:
         f'{output_directory}/'+'logs/9_families_alerax.log'

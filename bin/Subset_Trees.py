@@ -111,7 +111,7 @@ def solve_subsets(matrix, min_species, max_species, threads):
             if solver.BooleanValue(y[i]):
                 logging.info(f'Subset {i} is used.')
                 subset = [j for j in range(num_species) if solver.BooleanValue(x[i][j])]
-                logging.info(f'Subset {i}: {subset}')
+                #logging.info(f'Subset {i}: {subset}')
                 result.append(subset)
         return result
     else:
@@ -124,7 +124,13 @@ def copy_and_prune_trees(subsets, gene_names, output_directory):
     output_dir = os.path.join(output_directory, "9_subsets")
     os.makedirs(output_dir, exist_ok=True)
 
-    for subset_index, subset in enumerate(subsets):
+    ### Only for HINN
+    # output directory at this point is the 4th parent directory of the "original" output directory
+    output_directory = "/".join(output_directory.split("/")[:-4])
+    print(output_directory)
+    ###
+
+    for subset_index, subset in enumerate(tqdm(subsets)):
         # Create a new tree for each subset
         subset_dir = os.path.join(output_dir, f"subset_{subset_index}")
         os.makedirs(subset_dir, exist_ok=True)
@@ -139,17 +145,16 @@ def copy_and_prune_trees(subsets, gene_names, output_directory):
             for gene_index, gene in enumerate(gene_names):
                 tree_path = os.path.join(output_directory, "8_gene_trees_lg_g", f"{gene}.faa.aln.contree")
                 if not os.path.exists(tree_path):
-                    logging.error(f"Tree {gene} does not exist")
+                    #logging.error(f"Tree {gene} does not exist")
                     continue
                 tree = Tree(tree_path, format = 1)
                 #Check if tree exists
                 if tree is None:
-                    logging.error(f"Tree {gene} does not exist")
+                    #logging.error(f"Tree {gene} does not exist")
                     continue
                 genes_to_keep = [leaf.name for leaf in tree if leaf.name.split('_')[0] in subset_species]
 
                 if len(genes_to_keep) < 4:
-                    logging.error(f"Tree {gene} has less than 4 leaves left in subset {subset_index}")
                     continue
                 tree.prune(genes_to_keep, preserve_branch_length = True)
 
@@ -190,7 +195,7 @@ if __name__ == '__main__':
     #     bridging_subsets = generate_bridging_subsets(subsets, disjoint_species, components, matrix, args.min_species, args.max_species, args.threads)
     #     subsets.extend(bridging_subsets)
     # Output the final subsets
-    for i, subset in enumerate(subsets):
-        print(f'Subset {i}: {["S" + str(s + 1) for s in subset]}')
+    # for i, subset in enumerate(subsets):
+    #     print(f'Subset {i}: {["S" + str(s + 1) for s in subset]}')
 
     copy_and_prune_trees(subsets, gene_names, args.output_directory)

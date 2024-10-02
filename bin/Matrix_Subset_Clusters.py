@@ -10,8 +10,8 @@ import re
 from collections import defaultdict
 from pympler import asizeof
 from tqdm import tqdm, utils
-
-
+from scipy.cluster.hierarchy import linkage, fcluster
+from scipy.spatial.distance import pdist, squareform
 
 # Get a list of all the unique species names in the cluster files.
 def get_species_names_list(all_cluster_files):
@@ -184,6 +184,45 @@ def get_genes(gene_presence_matrix, species_names, min_covers, all_cluster_files
 
     return chosen_rows
 
+def perform_single_linkage_clustering(matrix, species_names, min_covers):
+    # Calculate the pairwise distances between species based on the shared genes
+    int_matrix = matrix.astype(int)
+    shared_genes = np.dot(int_matrix.T, int_matrix)
+    max_shared_genes  = np.max(shared_genes)
+    distances = max_shared_genes - shared_genes
+
+    # Perform single linkage clustering
+    condensed_distances = squareform(distances, checks = False)
+    linked = linkage(condensed_distances, method='single')
+
+    # Form flat clusters
+    clusters = fcluster(linked, t=max_shared_genes - min_covers, criterion='distance')
+    return clusters, shared_genes
+
+def select_representative_species(clusters, shared_genes, species_names):
+    cluster_dict = defaultdict(list)
+    
+    # Group species by clusters
+    for idx, cluster_id in enumerate(clusters):
+        cluster_dict[cluster_id].append(idx)
+
+    representatives = []
+
+    # Calculate the proportion of intra-cluster to inter-cluster shared genes
+    for cluster_id, species_indices in cluster_dict.items():
+        species_indices = np.array(species_indices)
+        intra_cluster_shared = shared_genes[species_indices][:, species_indices].sum(axis=1) - np.diag(shared_genes[species_indices][:, species_indices])
+        inter_cluster_shared = shared_genes[species_indices].sum(axis=1) - intra_cluster_shared
+
+        proportions = np.divide(intra_cluster_shared, inter_cluster_shared, out=np.zeros_like(intra_cluster_shared, dtype=float), where=inter_cluster_shared != 0)
+        
+        best_species_idx = np.argmax(proportions)
+        best_species = species_indices[best_species_idx]
+        
+        representatives.append((cluster_id, species_names[best_species]))
+    
+    return representatives
+
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
     parent_parser.add_argument('--cluster-fasta-files', help='fasta file folder location', required=True)
@@ -221,11 +260,22 @@ if __name__ == '__main__':
 
     final_matrix = gene_presence_matrix[chosen_rows]
 
-    # Convert the indices of the genes to use to the actual gene names
-    output_directory = os.path.join(args.output_directory, '4_subsetted_clusters')
+    # Create output directory
+    output_directory = os.path.join(args.output_directory, '4_reduce_count_of_genes_for_analysis')
     os.makedirs(output_directory, exist_ok=True)
+
+    # Do single linkage clustering
+    clusters, shared_genes = perform_single_linkage_clustering(final_matrix, species_names, args.min_covers)
+    cluster_df = pd.DataFrame({'Species': species_names, 'Cluster': clusters})
+    cluster_df.to_csv(os.path.join(args.output_directory, '4_reduce_count_of_genes_for_analysis/clusters.csv'), index=False)
+
+    representatives = select_representative_species(clusters, shared_genes, species_names)
+    representative_df = pd.DataFrame(representatives, columns=['Cluster', 'Representative'])
+    representative_df.to_csv(os.path.join(args.output_directory, '4_reduce_count_of_genes_for_analysis/representatives.csv'), index=False)
+
+    # Convert the indices of the genes to use to the actual gene names
     final_genes = [all_cluster_files[i] for i in chosen_rows]
-    with open(os.path.join(args.output_directory, '4_subsetted_clusters/orthology_clusters_subset'), 'w') as file:
+    with open(os.path.join(args.output_directory, '4_reduce_count_of_genes_for_analysis/orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
 
@@ -245,12 +295,12 @@ if __name__ == '__main__':
     #3 Save matrix for possible further analysis
     final_genes_names = [os.path.splitext(os.path.basename(i))[0] for i in final_genes]
     df = pd.DataFrame(final_matrix, index=final_genes_names, columns=species_names)
-    df.to_csv(os.path.join(args.output_directory, '4_subsetted_clusters/final_binary_matrix.csv'))
+    df.to_csv(os.path.join(args.output_directory, '4_reduce_count_of_genes_for_analysis/final_binary_matrix.csv'))
 
     #4 save original matrix for comparison
     original_genes_names = [os.path.splitext(os.path.basename(i))[0] for i in all_cluster_files]
     df = pd.DataFrame(gene_presence_matrix, index=original_genes_names, columns=species_names)
-    df.to_csv(os.path.join(args.output_directory, '4_subsetted_clusters/original_binary_matrix.csv'))
+    df.to_csv(os.path.join(args.output_directory, '4_reduce_count_of_genes_for_analysis/original_binary_matrix.csv'))
 
 
     ## Get sizes

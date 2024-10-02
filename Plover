@@ -1,0 +1,84 @@
+#!/bin/bash
+
+# Default values
+SCRIPT_DIR=$(dirname "$(realpath $0)")
+SNAKEFILE="$SCRIPT_DIR/snakemake_backend.smk"
+CONDA_PREFIX="$SCRIPT_DIR/conda_envs"
+
+#Initialise the variables
+CONFIG=""
+PROFILE=""
+PROFILE_CMND=""
+CORES=""
+EXTRA_ARGS=""
+
+# Help function
+function show_help() {
+    echo ""
+    echo "Usage: $0 --config <path_to_config> [--profile <profile_name>] [--cores <num_cores>] [additional snakemake arguments]"
+    echo "Example: $0 --config HomerSimpson.yml --profile FredFlintstone --cores 10 --unlock --dryrun"
+    echo ""
+    echo "Options:"
+    echo "  --config <path_to_config>    Path to the Snakemake config file."
+    echo ""
+    echo "  --profile <profile_name>     Profile to use for the Snakemake run (optional)."
+    echo "                               If not provided, 'default' profile is used."
+    echo "                               If 'local' is provided, or if default is used"
+    echo "                               '--cores' is set to 1"
+    echo ""
+    echo "  --cores <num_cores>          Max number of cores to use (optional)."
+    echo "                               Default is 1. If using a HPC-cluster profile,"
+    echo "                               you can probably leave this blank,"
+    echo "                               as the profile should handle this for you."
+    echo ""
+    echo " Additional Snakemake arguments can be provided after the above options if wanted"
+    echo ""
+    echo "  -h, --help                   Show this help message and exit."
+    exit 0
+}
+
+# Parse command-line arguments
+while [[ "$#" -gt 0 ]]; do
+    case $1 in
+        -h|--help) show_help ;;  # Display help and exit
+        --config) CONFIG="$2"; shift ;;  # Capture the --config argument
+        --profile) PROFILE="$2"; shift ;;  # Capture the --profile argument
+        --cores) CORES="--cores $2"; shift ;;  # Capture the --cores argument
+        *) EXTRA_ARGS="$EXTRA_ARGS $1" ;;  # Capture any extra arguments
+    esac
+    shift
+done
+
+# Check if config is set
+if [[ -z "$CONFIG" ]]; then
+    echo "Usage: $0 --config <path_to_configfile>"
+    exit 1
+fi
+
+# If no profile is provided, use default and set --cores 1
+if [[ -z "$PROFILE" ]]; then
+    CORES="--cores 1"
+else
+    PROFILE_CMND="--profile $PROFILE"
+    # If profile is "local", set --cores 1, otherwise leave CORES blank
+    if [[ "$PROFILE" == "local" ]]; then
+        CORES="--cores 1 --use-conda"
+    else
+        CORES=""
+    fi
+fi
+
+if [[ -z "$CORES" ]]; then
+    $CORES = ""
+else
+    CORES="--cores $CORES"
+fi
+
+# Construct the snakemake command
+SNAKEMAKE_CMD="snakemake --snakefile $SNAKEFILE --configfile $CONFIG $PROFILECMND --conda-prefix $CONDA_PREFIX $CORES $EXTRA_ARGS"
+
+# Print the command for debugging purposes (optional)
+echo "Running command: $SNAKEMAKE_CMD"
+
+# Run the constructed snakemake command
+eval $SNAKEMAKE_CMD

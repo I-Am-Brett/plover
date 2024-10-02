@@ -55,7 +55,7 @@ rule orthology_cluster:
     log:
         f'{output_directory}/'+'logs/2_orthology_cluster.log'
     shell:
-        'mmseqs easy-cluster --cluster-mode 1 {input} {params.output_prefix} tmp --threads {threads} &> {log}'
+        'mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} tmp --threads {threads} &> {log}'
 
 rule explode_cluster_seqs:
     input:
@@ -93,7 +93,7 @@ rule reduce_cluster_count_choosing:
         min_genes = min_genes,
     shell:
         """
-        {subset_clusters} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --exclude-multiple-copy-genes True --output-directory {output_directory} 2> {log}
+        {subset_clusters} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --output-directory {output_directory} 2> {log}
         """
 
 rule reduce_cluster_count_softlink:
