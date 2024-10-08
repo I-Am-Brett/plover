@@ -80,7 +80,7 @@ rule explode_cluster_seqs:
     conda:
         "envs/General.yml" 
     shell:
-        'mkdir -p {output.cluster_dir} && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir} &> {log}'
+        'mkdir -p {output.cluster_dir} && mkdir -p {output.cluster_dir}/3.0_original_seqs/ && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}/3.0_original_seqs &> {log}'
 
 rule reduce_cluster_count_choosing:
     input:
@@ -98,7 +98,7 @@ rule reduce_cluster_count_choosing:
     threads:
         1
     params:
-        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs',
+        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs/3.5_refined_clusters',
         min_genes = min_genes,
     shell:
         """
@@ -130,7 +130,7 @@ def detect_groups(wildcards):
 ##### PROCESS CLUSTERS #####
 ##########################
 
-checkpoint align_clusters:
+rule align_clusters:
     input:
         unaligned_files = f"{output_directory}/5_chosen_shared_genes/" + "{group}.faa"
     output:
