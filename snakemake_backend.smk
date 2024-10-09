@@ -169,6 +169,25 @@ rule bmge:
     shell:
         'mkdir -p {params.output_directory}/7_alignment_trimming && bmge -i {params.output_directory}/6_alignments/{wildcards.group}.aln -of {params.output_directory}/7_alignment_trimming/{wildcards.group}.bmge -t AA -m BLOSUM30 &> {log}'
 
+# rule gene_trees:
+#     input:
+#         f'{output_directory}/done/7_alignment_trimming_done/'+'{group}.done',
+#     output:
+#         touch(f'{output_directory}/done/8_gene_trees_done/'+'{group}.done'),
+#     conda:
+#         "envs/iqtree-v2.2.2.9.yml"
+#     threads: 20
+#     resources:
+#         mem_mb = 80000,
+#     log:
+#         f'{output_directory}/'+'logs/8_gene_trees/{group}.log'
+#     benchmark:
+#         f'{output_directory}/'+'benchmarks/8_gene_trees/{group}.txt'
+#     params:
+#         output_directory = output_directory,
+#     shell:
+#         'mkdir -p {params.output_directory}/8_gene_trees && iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{wildcards.group}.bmge --redo -keep-ident -nt {threads} -madd LG4X,LG4M,LG+C10,LG+C20,LG+C30,LG+C40,LG+C50,LG+C60,C10,C20,C30,C40,C50,C60 -m TEST -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{wildcards.group} &> {log}'
+
 rule gene_trees:
     input:
         f'{output_directory}/done/7_alignment_trimming_done/'+'{group}.done',
@@ -186,7 +205,8 @@ rule gene_trees:
     params:
         output_directory = output_directory,
     shell:
-        'mkdir -p {params.output_directory}/8_gene_trees && iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{wildcards.group}.bmge --redo -keep-ident -nt {threads} -madd LG4X,LG4M,LG+C10,LG+C20,LG+C30,LG+C40,LG+C50,LG+C60,C10,C20,C30,C40,C50,C60 -m TEST -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{wildcards.group} &> {log}'
+        'mkdir -p {params.output_directory}/8_gene_trees && iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{wildcards.group}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{wildcards.group} &> {log}'
+
 
 rule gene_trees_done:
     input:

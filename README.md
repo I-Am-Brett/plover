@@ -1,9 +1,75 @@
 # PLOVER GUIDE
+## In this guide
+1. Installation guide
+2. Running guide
+    <ol start="A" type="A">
+        <li>What are configfiles and how do I make them</li>
+        <li>What is the min-genes variable?</li>
+    </ol>
+3. 
 
+## Installation
+{SOMETHING ABOUT HAVING SNAKEMAKE XYZ ON CONDA}
+download Plover using the command:
+```
+git clone https://github.com/wwood/plover.git
+```
 
+## Running
+Run Plover using the command
+```
+{path/to/plover/directory/location}/Plover --config {path/to/configfile}.yaml  
+```
+*Replace the {path/to/plover/directory/location} with the directory location of where you downloaded Plover to using the git clone command*
+*Replace the {path/to/configfile} with the file location of your configfile... see below*
+
+### What are configfiles and how do I make them?
+Configfiles are the "directions" for Snakemake, which Plover is assembled with. They are what makes your use of Plover different to mine, by modifying variables like "which species to use", "which outgroup to use on the final tree", and "where to save the Plover working directory (all the gene and species trees + files in-between)
+
+The Plover configfile uses the following variables:
+```
+min_genes:
+outgroup_taxon: 
+output_directory: 
+proteomes:
+
+*example usage:*
+
+min_genes: 3
+outgroup_taxon: ecoli
+output_directory: path/to/where/I/want/Plover/results
+proteomes:
+- path/to/flu/proteome.faa
+- path/to/covid/proteome.faa
+- path/to/common_cold/proteome.faa
+- path/to/ecoli/proteome.faa
+```
+
+You can make it yourself in any text editor and save as a .yaml file or edit the "draft_config.yaml" file. The key takeaways for formatting are:
+- Every variable is on a new line.
+- Min_genes, outgroup_taxon, and outgroup_taxon variables are followed immediately after the colons (:)
+- Proteomes are typed after the proteomes: text, one new line per proteome, with a "- " at the start.
+
+### What is the min_genes variable?
+Plover uses a min_genes variable to avoid making repetitive gene trees.
+The way Plover works is to cluster shared genes together, make gene trees from these shared genes, and coalesce them into a single species tree.
+
+However, by design, Plover does not make every single gene tree available. Closely-related species will have many more shared genes than distantly-related species. 
+
+I.E.: SpeciesA has 50 shared genes with SpeciesB, but only 10 shared genes with SpeciesC, and there are no shared genes between SpeciesB and Species C.
+
+From a biological perspective, the majority of the 50 genes shared by Species A and SpeciesB will tell the same story about how those species are related. To reduce the runtime, Plover only selects a few of these genes by selecting the genes that cover the most species-pairs. The min_genes variable is the bare minimum number of shared genes between two species to include in the gene tree making process. 
+
+As a general rule, more genes are better, as you get more information, but at the cost of runtime and resources. If you would like to include all genes, just set the min_genes to a ridiculously high number (e.g.: 1,000,000). This is because Plover will just include all the genes available if it won't otherwise meet the min_genes.
+
+Importantly, min_genes isn't a hard-defined number of how many gene trees you will make. Using the above example, if we selected a min_genes of 10, we would use the 10 shared genes between SpeciesA and C to get the min_genes for that pair. However, we would also need to select 10 more genes from the SpeciesA and B pair to get them to the min_gene threshold. So a min_genes of 10 would actually require 20 genes. Similarly, if we select a min_genes of 15, we would use all 10 of the SpeciesA to C genes, and 15 of the SpeciesA to B genes, bringing us to 25 genes from a min_genes of 15.
+
+What's important to consider is the organisms you're looking at. Organisms like bacteria or eukaryotes will have a lot of shared genes, so setting the min_genes to a high number like 50 or even 100 is beneficial. However, if you're looking at viruses, this number might want to come down a lot. While there are certainly some viruses with over 100 genes, many of them are only in the single digits. So using a smaller number like 3 or 4 would suffice as well. At the same time though, at such a small number, you might as well just include all the genes if it won't add too much time.
+
+As annoying as it might be, there is no right answer to how many min_genes to select. 
 
 ## Nerdy stuff
-### CONDA ENVIRONMENT LOCATION / WHY WE USE A WRAPPER
+### CONDA ENVIRONMENT LOCATION / WHY USE A WRAPPER
 This tool uses a lot of conda environments that need to be downloaded and installed by Snakemake to run. Snakemake knows how to handle this process itself, but by default it will download the conda environments to the current working directory. This can be annoying as it requires having to download and install the environments every single time you use Plover (if you're running it from different working directories), which is both time-consuming, and clutters your conda environments list when using:
 ``` 
 conda info --envs
