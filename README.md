@@ -6,10 +6,11 @@
         <li>What are configfiles and how do I make them</li>
         <li>What is the min-genes variable?</li>
     </ol>
-3. 
+3. Nerdy details 
 
 ## Installation
 {SOMETHING ABOUT HAVING SNAKEMAKE XYZ ON CONDA}
+
 download Plover using the command:
 ```
 git clone https://github.com/wwood/plover.git
@@ -21,6 +22,7 @@ Run Plover using the command
 {path/to/plover/directory/location}/Plover --config {path/to/configfile}.yaml  
 ```
 *Replace the {path/to/plover/directory/location} with the directory location of where you downloaded Plover to using the git clone command*
+
 *Replace the {path/to/configfile} with the file location of your configfile... see below*
 
 ### What are configfiles and how do I make them?
