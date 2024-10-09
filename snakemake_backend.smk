@@ -66,13 +66,12 @@ rule orthology_cluster:
     shell:
         'mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} tmp --threads {threads} &> {log}'
 
-rule explode_cluster_seqs:
+checkpoint explode_cluster_seqs:
     input:
         proteomes=f'{output_directory}/1_proteomes.fasta',
         clusters=f'{output_directory}/2_shared_genes_detection/orthology_cluster.tsv'
     output:
-        cluster_dir=directory(f'{output_directory}/3_all_shared_genes_seqs'),
-        done=touch(f'{output_directory}/done/3_all_shared_genes_seqs.done'),
+        done = directory(f'{output_directory}/3_all_shared_genes_seqs/3.0_original_seqs'),
     log:
         f'{output_directory}/'+'logs/3_all_shared_genes_seqs.log'
     resources:
@@ -80,11 +79,156 @@ rule explode_cluster_seqs:
     conda:
         "envs/General.yml" 
     shell:
-        'mkdir -p {output.cluster_dir} && mkdir -p {output.cluster_dir}/3.0_original_seqs/ && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}/3.0_original_seqs &> {log}'
+        'mkdir -p {output_directory}/3_all_shared_genes_seqs/ && mkdir -p {output_directory}/3_all_shared_genes_seqs/3.0_original_seqs/ && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output_directory}/3_all_shared_genes_seqs/3.0_original_seqs &> {log}'
+
+###########################################################
+##### CHECKPOINT: COUNT FIRST FEW CLUSTERS MADE AND REFINE #####
+###########################################################
+
+def detect_initial_clusters(wildcards):
+    checkpoint_output = checkpoints.explode_cluster_seqs.get(**wildcards).output[0]
+    cluster = expand(f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/"+"{cluster}.hhr", cluster = glob_wildcards(os.path.join(checkpoint_output, "{cluster}.faa")).cluster)
+    return [cluster for cluster in cluster]
+
+rule initial_famsa:
+    input:
+        faa = f"{output_directory}/3_all_shared_genes_seqs/3.0_original_seqs/"+"{cluster}.faa"
+    output:
+        aln = f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"+"{cluster}.aln"
+    conda:
+        "envs/famsa.yml"
+    shell:
+        'mkdir -p {output_directory}/3_all_shared_genes_seqs/3.1_famsa && famsa {input.faa} {output.aln}'
+
+rule hhmakes:
+    input:
+        aln = f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"+"{cluster}.aln"
+    output:
+        hhm = f"{output_directory}/3_all_shared_genes_seqs/3.2_hhmakes/"+"{cluster}.hhm"
+    conda:
+        "hhsuite"
+    shell:
+        'mkdir -p {output_directory}/3_all_shared_genes_seqs/3.2_hhmakes && /home/n10461116/git/hh-suite/hh-suite/build/bin/hhmake -i {input.aln} -o {output.hhm}'
+
+rule ffindex_build:
+    input:
+        files = expand(f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"+"{cluster}.aln", cluster=glob_wildcards(f"{output_directory}/3_all_shared_genes_seqs/3.0_original_seqs/{{cluster}}.faa").cluster),
+    output:
+        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffdata",
+        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffindex",
+    conda:
+        "hhsuite"
+    params:
+        input_folder = f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"
+    shell:
+        """
+        mkdir -p {output_directory}/3_all_shared_genes_seqs/3.3_ffindex && /home/n10461116/git/hh-suite/hh-suite/build/bin/ffindex_build -s {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_msa.ff{{data,index}}  {params.input_folder}
+        /home/n10461116/git/hh-suite/hh-suite/build/bin/ffindex_apply {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_msa.ff{{data,index}} \
+        -i {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffindex -d {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffdata \
+        -- /home/n10461116/git/hh-suite/hh-suite/build/bin/hhconsensus -M 50 -maxres 65535 -i stdin -oa3m stdout -v 0
+        """
+
+rule rename_ffindex:
+    input:
+        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffdata",
+        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffindex",
+    output:
+        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffdata",
+        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffindex",
+    shell:
+        """
+        rm {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_msa.ff{{data,index}}
+        mv {input.data} {output.data}
+        mv {input.index} {output.index}
+        """
+
+rule ffindex_apply:
+    input:
+        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffdata",
+        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffindex",
+    output:
+        data_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffdata",
+        index_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffindex",
+    conda:
+        "hhsuite"
+    shell:
+        """
+        /home/n10461116/git/hh-suite/hh-suite/build/bin/ffindex_apply {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ff{{data,index}} \
+        -i {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffindex -d {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffdata -- /home/n10461116/git/hh-suite/hh-suite/build/bin/hhmake -i stdin -o stdout -v 0
+        """
+
+rule cstranslate:
+    input:
+        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffdata",
+        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffindex",
+    output:
+        data_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffdata",
+        index_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffindex",
+    conda:
+        "hhsuite"
+    shell:
+        """
+        /home/n10461116/git/hh-suite/hh-suite/build/bin/cstranslate -f -x 0.3 -c 4 -I a3m -i {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m -o {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219 
+        """
+
+rule hhsearch:
+    input:
+        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffdata",
+        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffindex",
+        hhm = f"{output_directory}/3_all_shared_genes_seqs/3.2_hhmakes/"+"{cluster}.hhm"
+    output:
+        out = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/"+"{cluster}.hhr"
+    conda:
+        "hhsuite"
+    params:
+        database = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs"
+    shell:
+        "mkdir -p {output_directory}/3_all_shared_genes_seqs/3.4_hhsearch && /home/n10461116/git/hh-suite/hh-suite/build/bin/hhsearch -i {input.hhm} -d {params.database} -blasttab {output.out}"
+
+rule concatenate_hhsearch:
+    input:
+        detect_initial_clusters
+    output:
+        hhr = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.concatenated.hhr"
+    shell:
+        # Concatenate all the hhr files into one file
+        # Also add the header (also in tsv format): query target #match/tLen alnLen #mismatch #gapOpen qstart qend tstart tend eval score
+        """
+        cat {output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/*.hhr > {output.hhr}
+        echo -e "query\ttarget\tnum_match_or_tLen\talnLen\tnum_mismatch\tnum_gapOpen\tqstart\tqend\ttstart\ttend\teval\tscore" | cat - {output.hhr} > temp && mv temp {output.hhr}
+        """
+
+rule single_linkage_clustering:
+    input:
+        hhr = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.concatenated.hhr"
+    output:
+        clusters = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.clusters.csv"
+    conda:
+        "pypy"
+    shell:
+        """
+        pypy /home/n10461116/git/plover/testing/single_linkage_clustering.py --input {output_directory}/3_all_shared_genes_seqs
+        """
+
+rule explode_new_clusters:
+    input:
+        clusters = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.clusters.csv"
+    output:
+        new_clusters = directory(f"{output_directory}/3_all_shared_genes_seqs/3.5_refined_clusters")
+    conda:
+        "pypy"
+    shell:
+        """
+        pypy /home/n10461116/git/plover/testing/clusters_to_seq_files.py --input {output_directory}/3_all_shared_genes_seqs
+        """
+
+##########################################
+##### CONTINUE TO REDUCE CLUSTER COUNT #####
+##########################################
 
 rule reduce_cluster_count_choosing:
     input:
-        done=f'{output_directory}/done/3_all_shared_genes_seqs.done',
+        new_clusters = f"{output_directory}/3_all_shared_genes_seqs/3.5_refined_clusters"
     output:
         chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
         done=touch(f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'),
@@ -108,7 +252,7 @@ rule reduce_cluster_count_choosing:
 checkpoint reduce_cluster_count_softlink:
     input:
         chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
-        done=f'{output_directory}/done/3_all_shared_genes_seqs.done',
+        done=f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'
     output:
         cluster_dir = directory(f'{output_directory}/5_chosen_shared_genes')        
     conda:
@@ -119,7 +263,6 @@ checkpoint reduce_cluster_count_softlink:
 #########################################
 ##### CHECKPOINT: COUNT CLUSTERS MADE #####
 #########################################
-
 
 def detect_groups(wildcards):
     checkpoint_output = checkpoints.reduce_cluster_count_softlink.get(**wildcards).output[0]
