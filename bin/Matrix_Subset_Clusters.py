@@ -275,9 +275,13 @@ if __name__ == '__main__':
 
     # Convert the indices of the genes to use to the actual gene names
     final_genes = [all_cluster_files[i] for i in chosen_rows]
+    nucleome_genes = [os.path.splitext(i)[0] + '_nucleotide.fna' for i in final_genes]
+    # Create a second list where everything is the exact same but instead of .faa, it is .fna
     with open(os.path.join(args.output_directory, '4_reduce_count_of_genes_for_analysis/orthology_clusters_subset'), 'w') as file:
         for gene in final_genes:
             file.write(gene + '\n')
+        for n_gene in nucleome_genes:
+            file.write(n_gene + '\n')
 
     # Maths time
     #1. gene coverage

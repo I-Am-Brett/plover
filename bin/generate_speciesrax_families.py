@@ -94,8 +94,7 @@ if __name__ == '__main__':
     family_counter = 1
     for filename in os.listdir(args.clusters_exploded_directory):
         if filename.endswith(".faa"):
-            file_base = filename.split('.faa')[0]
-            gene_tree_path = os.path.join(args.gene_trees_directory, file_base+'.contree')
+            gene_tree_path = os.path.join(args.gene_trees_directory, filename+'.contree')
             print(f"- family_{family_counter}")
             print(f"starting_gene_tree = {gene_tree_path}")
             # print(f"mapping = {mapping_file_path}")

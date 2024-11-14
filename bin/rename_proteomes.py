@@ -72,7 +72,7 @@ if __name__ == '__main__':
     #parent_parser.add_argument('--version', help='output version information and quit',  action='version', version=repeatm.__version__)
     parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
 
-    parent_parser.add_argument('--proteome-files', help='proteome files, space separated', nargs='+', required=True)
+    parent_parser.add_argument('--proteome-files', help='proteome files directory', required=True)
     args = parent_parser.parse_args()
 
     # Setup logging
@@ -86,7 +86,9 @@ if __name__ == '__main__':
 
     # Iterate proteome file list
     genomes = set()
-    for proteome in args.proteome_files:
+    proteome_paths = os.listdir(args.proteome_files)
+    proteome_paths = [os.path.join(args.proteome_files, proteome) for proteome in proteome_paths]
+    for proteome in proteome_paths:
         gene_id = 0
         genome = os.path.basename(proteome).split('.')[0]
         # Use species names which do not contain underscores, so no speciesRax mapping file is required

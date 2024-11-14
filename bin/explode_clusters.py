@@ -117,15 +117,47 @@ if __name__ == '__main__':
         for name, seq, qual in readfq(f):
             name_to_seq[name] = seq
 
+    # Create an output directory for singletons. in the same parent directory as the output directory
+    #singleton_dir = os.path.join(os.path.dirname(args.output_directory), 'singletons')
+    #os.makedirs(singleton_dir, exist_ok=True)
+
     logging.info("Writing out clusters")
     for rep, members in rep_to_members.items():
         num_unique_seqs = len(set([name_to_seq[member] for member in members]))
-        if num_unique_seqs < 4:
-            logging.warning("Cluster %s has only %d unique sequences, skipping", rep, num_unique_seqs)
-        else:
-            with open(os.path.join(args.output_directory, rep + '.faa'), 'w') as out:
-                for member in members:
-                    out.write('>' + member + '\n' + name_to_seq[member] + '\n')
+        #if num_unique_seqs < 2:
+        #    with open(os.path.join(singleton_dir, rep + '.faa'), 'w') as out:
+        #        for member in members:
+        #            out.write('>' + member + '\n' + name_to_seq[member] + '\n')
+        #else:
+        with open(os.path.join(args.output_directory, rep + '.faa'), 'w') as out:
+            for member in members:
+                out.write('>' + member + '\n' + name_to_seq[member] + '\n')
+
+    logging.info("Done the proteome")
+
+        # Iterate through proteome, writing out each protein to its cluster
+    logging.info("Reading nucleome")
+    nucleome = args.proteome.replace('_proteomes.fasta', '_nucleomes.fasta')
+    name_to_seq = {}
+    with open(nucleome) as f:
+        for name, seq, qual in readfq(f):
+            name_to_seq[name] = seq
+
+    # Create an output directory for singletons. in the same parent directory as the output directory
+    #singleton_dir = os.path.join(os.path.dirname(args.output_directory), 'singletons')
+    #os.makedirs(singleton_dir, exist_ok=True)
+
+    logging.info("Writing out clusters")
+    for rep, members in rep_to_members.items():
+        num_unique_seqs = len(set([name_to_seq[member] for member in members]))
+        #if num_unique_seqs < 2:
+        #    with open(os.path.join(singleton_dir, rep + '.faa'), 'w') as out:
+        #        for member in members:
+        #            out.write('>' + member + '\n' + name_to_seq[member] + '\n')
+        #else:
+        with open(os.path.join(args.output_directory, rep + '_nucleotide.fna'), 'w') as out:
+            for member in members:
+                out.write('>' + member + '\n' + name_to_seq[member] + '\n')
 
     logging.info("Done")
 

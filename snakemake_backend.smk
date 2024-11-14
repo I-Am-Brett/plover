@@ -1,15 +1,18 @@
 import math
 from snakemake.workflow import workflow
 import os
+import glob
 
 # Assign config variables
-proteomes = config['proteomes']
+# proteomes = config['proteomes']
+nucleotides = config['nucleotides']
 output_directory = config['output_directory']
 min_genes = config['min_genes']
 
 # Get relative script directories from workflow location
 snakemake_dir = f'{workflow.basedir}/bin'
 snakemake_envs = f'{workflow.basedir}/envs'
+orfFinder = f'{snakemake_dir}/ORFfinder'
 rename_proteomes = f'{snakemake_dir}/rename_proteomes.py'
 explode_clusters = f'{snakemake_dir}/explode_clusters.py'
 subset_clusters = f'{snakemake_dir}/Matrix_Subset_Clusters.py'
@@ -17,8 +20,9 @@ generate_speciesrax_families = f'{snakemake_dir}/generate_speciesrax_families.py
 validate_gene_trees = f'{snakemake_dir}/validate_trees.r'
 prep_for_tax2tree = f'{snakemake_dir}/prep_for_tax2tree.py'
 taxonomies = f'{workflow.basedir}/taxonomies'
+create_chunks = f'{snakemake_dir}/create_chunks.py'
 
-print("Found {} proteomes to process, writing to {}".format(len(proteomes), output_directory))
+print("Found {} nucleotides to process, writing to {}".format(len(nucleotides), output_directory))
         
 rule all:
     input:
@@ -28,14 +32,44 @@ rule all:
 ##### GENERATE CLUSTERS #####
 ###########################
 
+rule make_orfs:
+    input:
+        nucleotides
+    output:
+        orfs_folder = directory(f'{output_directory}/0_orfs'),
+        done=touch(f'{output_directory}/done/0_orfs.done'),
+    conda:
+        "envs/General.yml"
+    shell:
+        """
+        mkdir -p {output.orfs_folder}
+        mkdir -p {output.orfs_folder}/nucleotides
+        mkdir -p {output.orfs_folder}/proteins
+        export LD_LIBRARY_PATH=$HOME/local/lib:$LD_LIBRARY_PATH 
+        export PATH=$HOME/local/bin:$PATH
+
+        for file in {nucleotides}; do
+            input_file="$file"
+            basename_file_without_extension=$(basename "$file" .fna)  # Or change extension based on your file format
+            output_file_n="{output.orfs_folder}/nucleotides/${{basename_file_without_extension}}.ffn"
+            output_file_p="{output.orfs_folder}/proteins/${{basename_file_without_extension}}.faa"
+            
+            {orfFinder} -in "$input_file" -out "$output_file_n" -outfmt 1
+            {orfFinder} -in "$input_file" -out "$output_file_p" -outfmt 0
+        done
+        """
+
 rule rename_and_concatenate_proteomes:
     input:
-        proteomes
+        f'{output_directory}/done/0_orfs.done'
     output:
         fasta=f'{output_directory}/1_proteomes.fasta',
+        nuc_fasta=f'{output_directory}/1_nucleomes.fasta',
         done=touch(f'{output_directory}/done/1_proteomes.fasta.done'),
     params:
-        space_sep = lambda wildcards, input, output, threads: ' '.join(input)
+        # space_sep = lambda wildcards, input, output, threads: ' '.join(input)
+        proteome_path = f'{output_directory}/0_orfs/proteins',
+        nucleome_path = f'{output_directory}/0_orfs/nucleotides'
     resources:
         mem_mb = 10000, #Bacilli used ~4GB so this is overkill but at least it won't crash
     log:
@@ -44,7 +78,10 @@ rule rename_and_concatenate_proteomes:
         "envs/General.yml" 
     shell:
         # Necessary at least because phanotate makes some duplicate names?
-        '{rename_proteomes} --proteome-files {params.space_sep} > {output.fasta} 2> {log}'
+        """
+        {rename_proteomes} --proteome-files {params.proteome_path} > {output.fasta} 2> {log}
+        {rename_proteomes} --proteome-files {params.nucleome_path} > {output.nuc_fasta} 2>> {log}
+        """
 
 rule orthology_cluster:
     input:
@@ -66,12 +103,12 @@ rule orthology_cluster:
     shell:
         'mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} tmp --threads {threads} &> {log}'
 
-checkpoint explode_cluster_seqs:
+rule explode_cluster_seqs:
     input:
         proteomes=f'{output_directory}/1_proteomes.fasta',
         clusters=f'{output_directory}/2_shared_genes_detection/orthology_cluster.tsv'
     output:
-        done = directory(f'{output_directory}/3_all_shared_genes_seqs/3.0_original_seqs'),
+        done = directory(f'{output_directory}/3_all_shared_genes_seqs'),
     log:
         f'{output_directory}/'+'logs/3_all_shared_genes_seqs.log'
     resources:
@@ -79,148 +116,7 @@ checkpoint explode_cluster_seqs:
     conda:
         "envs/General.yml" 
     shell:
-        'mkdir -p {output_directory}/3_all_shared_genes_seqs/ && mkdir -p {output_directory}/3_all_shared_genes_seqs/3.0_original_seqs/ && {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output_directory}/3_all_shared_genes_seqs/3.0_original_seqs &> {log}'
-
-###########################################################
-##### CHECKPOINT: COUNT FIRST FEW CLUSTERS MADE AND REFINE #####
-###########################################################
-
-def detect_initial_clusters(wildcards):
-    checkpoint_output = checkpoints.explode_cluster_seqs.get(**wildcards).output[0]
-    cluster = expand(f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/"+"{cluster}.hhr", cluster = glob_wildcards(os.path.join(checkpoint_output, "{cluster}.faa")).cluster)
-    return [cluster for cluster in cluster]
-
-rule initial_famsa:
-    input:
-        faa = f"{output_directory}/3_all_shared_genes_seqs/3.0_original_seqs/"+"{cluster}.faa"
-    output:
-        aln = f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"+"{cluster}.aln"
-    conda:
-        "envs/famsa.yml"
-    shell:
-        'mkdir -p {output_directory}/3_all_shared_genes_seqs/3.1_famsa && famsa {input.faa} {output.aln}'
-
-rule hhmakes:
-    input:
-        aln = f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"+"{cluster}.aln"
-    output:
-        hhm = f"{output_directory}/3_all_shared_genes_seqs/3.2_hhmakes/"+"{cluster}.hhm"
-    conda:
-        "hhsuite"
-    shell:
-        'mkdir -p {output_directory}/3_all_shared_genes_seqs/3.2_hhmakes && /home/n10461116/git/hh-suite/hh-suite/build/bin/hhmake -i {input.aln} -o {output.hhm}'
-
-rule ffindex_build:
-    input:
-        files = expand(f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"+"{cluster}.aln", cluster=glob_wildcards(f"{output_directory}/3_all_shared_genes_seqs/3.0_original_seqs/{{cluster}}.faa").cluster),
-    output:
-        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffdata",
-        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffindex",
-    conda:
-        "hhsuite"
-    params:
-        input_folder = f"{output_directory}/3_all_shared_genes_seqs/3.1_famsa/"
-    shell:
-        """
-        mkdir -p {output_directory}/3_all_shared_genes_seqs/3.3_ffindex && /home/n10461116/git/hh-suite/hh-suite/build/bin/ffindex_build -s {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_msa.ff{{data,index}}  {params.input_folder}
-        /home/n10461116/git/hh-suite/hh-suite/build/bin/ffindex_apply {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_msa.ff{{data,index}} \
-        -i {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffindex -d {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffdata \
-        -- /home/n10461116/git/hh-suite/hh-suite/build/bin/hhconsensus -M 50 -maxres 65535 -i stdin -oa3m stdout -v 0
-        """
-
-rule rename_ffindex:
-    input:
-        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffdata",
-        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m_wo_ss.ffindex",
-    output:
-        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffdata",
-        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffindex",
-    shell:
-        """
-        rm {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_msa.ff{{data,index}}
-        mv {input.data} {output.data}
-        mv {input.index} {output.index}
-        """
-
-rule ffindex_apply:
-    input:
-        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffdata",
-        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ffindex",
-    output:
-        data_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffdata",
-        index_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffindex",
-    conda:
-        "hhsuite"
-    shell:
-        """
-        /home/n10461116/git/hh-suite/hh-suite/build/bin/ffindex_apply {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m.ff{{data,index}} \
-        -i {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffindex -d {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffdata -- /home/n10461116/git/hh-suite/hh-suite/build/bin/hhmake -i stdin -o stdout -v 0
-        """
-
-rule cstranslate:
-    input:
-        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffdata",
-        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_hmm.ffindex",
-    output:
-        data_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffdata",
-        index_done = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffindex",
-    conda:
-        "hhsuite"
-    shell:
-        """
-        /home/n10461116/git/hh-suite/hh-suite/build/bin/cstranslate -f -x 0.3 -c 4 -I a3m -i {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_a3m -o {output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219 
-        """
-
-rule hhsearch:
-    input:
-        data = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffdata",
-        index = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs_cs219.ffindex",
-        hhm = f"{output_directory}/3_all_shared_genes_seqs/3.2_hhmakes/"+"{cluster}.hhm"
-    output:
-        out = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/"+"{cluster}.hhr"
-    conda:
-        "hhsuite"
-    params:
-        database = f"{output_directory}/3_all_shared_genes_seqs/3.3_ffindex/dbs"
-    shell:
-        "mkdir -p {output_directory}/3_all_shared_genes_seqs/3.4_hhsearch && /home/n10461116/git/hh-suite/hh-suite/build/bin/hhsearch -i {input.hhm} -d {params.database} -blasttab {output.out}"
-
-rule concatenate_hhsearch:
-    input:
-        detect_initial_clusters
-    output:
-        hhr = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.concatenated.hhr"
-    shell:
-        # Concatenate all the hhr files into one file
-        # Also add the header (also in tsv format): query target #match/tLen alnLen #mismatch #gapOpen qstart qend tstart tend eval score
-        """
-        cat {output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/*.hhr > {output.hhr}
-        echo -e "query\ttarget\tnum_match_or_tLen\talnLen\tnum_mismatch\tnum_gapOpen\tqstart\tqend\ttstart\ttend\teval\tscore" | cat - {output.hhr} > temp && mv temp {output.hhr}
-        """
-
-rule single_linkage_clustering:
-    input:
-        hhr = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.concatenated.hhr"
-    output:
-        clusters = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.clusters.csv"
-    conda:
-        "pypy"
-    shell:
-        """
-        pypy /home/n10461116/git/plover/testing/single_linkage_clustering.py --input {output_directory}/3_all_shared_genes_seqs
-        """
-
-rule explode_new_clusters:
-    input:
-        clusters = f"{output_directory}/3_all_shared_genes_seqs/3.4_hhsearch/0.clusters.csv"
-    output:
-        new_clusters = directory(f"{output_directory}/3_all_shared_genes_seqs/3.5_refined_clusters")
-    conda:
-        "pypy"
-    shell:
-        """
-        pypy /home/n10461116/git/plover/testing/clusters_to_seq_files.py --input {output_directory}/3_all_shared_genes_seqs
-        """
+        'mkdir -p {output_directory}/3_all_shared_genes_seqs/ && python {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output_directory}/3_all_shared_genes_seqs/ &> {log}'
 
 ##########################################
 ##### CONTINUE TO REDUCE CLUSTER COUNT #####
@@ -228,7 +124,7 @@ rule explode_new_clusters:
 
 rule reduce_cluster_count_choosing:
     input:
-        new_clusters = f"{output_directory}/3_all_shared_genes_seqs/3.5_refined_clusters"
+        new_clusters = f"{output_directory}/3_all_shared_genes_seqs"
     output:
         chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
         done=touch(f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'),
@@ -242,14 +138,14 @@ rule reduce_cluster_count_choosing:
     threads:
         1
     params:
-        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs/3.5_refined_clusters',
+        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs',
         min_genes = min_genes,
     shell:
         """
         {subset_clusters} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --output-directory {output_directory} 2> {log}
         """
 
-checkpoint reduce_cluster_count_softlink:
+rule reduce_cluster_count_softlink:
     input:
         chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
         done=f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'
@@ -260,14 +156,24 @@ checkpoint reduce_cluster_count_softlink:
     shell:
         'mkdir -p {output} && cat {input.chosen_paths} |parallel ln -nsf {{}} {output.cluster_dir}/'
 
+checkpoint create_chunks:
+    input:
+        cluster_dir = f'{output_directory}/5_chosen_shared_genes'
+    output:
+        chunks = directory(f'{output_directory}/5.5_chosen_shared_genes_chunks')
+    conda:
+        "envs/subset_clusters.yml"
+    shell:
+        "python {create_chunks} --input {input.cluster_dir} --output {output.chunks} --chunk-size 400"
+
 #########################################
 ##### CHECKPOINT: COUNT CLUSTERS MADE #####
 #########################################
 
 def detect_groups(wildcards):
-    checkpoint_output = checkpoints.reduce_cluster_count_softlink.get(**wildcards).output[0]
-    groups = expand(f"{output_directory}/done/8_gene_trees_done/" + "{group}.done", group = glob_wildcards(os.path.join(checkpoint_output, "{group}.faa")).group)
-    return [group for group in groups]
+    checkpoint_output = checkpoints.create_chunks.get(**wildcards).output[0]
+    chunks = expand(f"{output_directory}/done/8_gene_trees_done/" + "{chunk}.done", chunk = glob_wildcards(os.path.join(checkpoint_output, "{chunk}")).chunk)
+    return [chunk for chunk in chunks]
 
 ##########################
 ##### PROCESS CLUSTERS #####
@@ -275,9 +181,9 @@ def detect_groups(wildcards):
 
 rule align_clusters:
     input:
-        unaligned_files = f"{output_directory}/5_chosen_shared_genes/" + "{group}.faa"
+        unaligned_files = f"{output_directory}/5.5_chosen_shared_genes_chunks/" + "{chunk}"
     output:
-        done = touch(f'{output_directory}/done/6_alignments_done/'+'{group}.done'),
+        done = touch(f'{output_directory}/done/6_alignments_done/'+'{chunk}.done'),
     conda:
         "envs/famsa.yml" 
     threads: 2
@@ -285,33 +191,45 @@ rule align_clusters:
         mem_mb = 6000, # Very overkill... maybe ?
         runtime = "2d",
     log:
-        f'{output_directory}/'+'logs/6_alignments/{group}.log'
+        f'{output_directory}/'+'logs/6_alignments/{chunk}.log'
     benchmark:
-        f'{output_directory}/'+'benchmarks/6_alignments/{group}.txt'
+        f'{output_directory}/'+'benchmarks/6_alignments/{chunk}.txt'
     params:
         output_directory = output_directory,
     shell:
-        'mkdir -p {params.output_directory}/6_alignments && famsa -t {threads} {params.output_directory}/5_chosen_shared_genes/{wildcards.group}.faa {params.output_directory}/6_alignments/{wildcards.group}.aln &> {log}'
+        """
+        mkdir -p {params.output_directory}/6_alignments
+        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 famsa -t {threads} {params.output_directory}/5_chosen_shared_genes/{{}} {params.output_directory}/6_alignments/{{}}.aln &> {log}
+        """ 
 
 rule bmge:
     input:
-        f'{output_directory}/done/6_alignments_done/'+'{group}.done',
+        f'{output_directory}/done/6_alignments_done/'+'{chunk}.done',
     output:
-        touch(f'{output_directory}/done/7_alignment_trimming_done/'+'{group}.done'),
+        touch(f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done'),
     conda:
         "envs/bmge-v1.12.yml"
     log:
-        f'{output_directory}/'+'logs/7_alignment_trimming/{group}.log'
+        f"{output_directory}/logs/7_alignment_trimming/"+"{chunk}.log"
     benchmark:
-        f'{output_directory}/'+'benchmarks/7_alignment_trimming/{group}.txt'
+        f'{output_directory}/'+'benchmarks/7_alignment_trimming/{chunk}.txt'
     resources:
         mem_mb = 8000,
         runtime = "2d"
     params:
         output_directory = output_directory,
     shell:
-        'mkdir -p {params.output_directory}/7_alignment_trimming && bmge -i {params.output_directory}/6_alignments/{wildcards.group}.aln -of {params.output_directory}/7_alignment_trimming/{wildcards.group}.bmge -t AA -m BLOSUM30 &> {log}'
-
+        """
+        mkdir -p {params.output_directory}/7_alignment_trimming
+        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
+            if [[ '{{}}' =~ \.faa$ ]]; then 
+                bmge -i {params.output_directory}/6_alignments/{{}}.aln -of {params.output_directory}/7_alignment_trimming/{{}}.bmge -t AA -m BLOSUM30 &> {log}
+            else 
+                bmge -i {params.output_directory}/6_alignments/{{}}.aln -of {params.output_directory}/7_alignment_trimming/{{}}.bmge -t DNA &> {log}
+            fi
+        '
+        """
+        
 # rule gene_trees:
 #     input:
 #         f'{output_directory}/done/7_alignment_trimming_done/'+'{group}.done',
@@ -333,23 +251,32 @@ rule bmge:
 
 rule gene_trees:
     input:
-        f'{output_directory}/done/7_alignment_trimming_done/'+'{group}.done',
+        f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done',
     output:
-        touch(f'{output_directory}/done/8_gene_trees_done/'+'{group}.done'),
+        touch(f'{output_directory}/done/8_gene_trees_done/'+'{chunk}.done'),
     conda:
         "envs/iqtree-v2.2.2.9.yml"
     threads: 20
     resources:
         mem_mb = 80000,
     log:
-        f'{output_directory}/'+'logs/8_gene_trees/{group}.log'
+        f'{output_directory}/'+'logs/8_gene_trees/{chunk}'
     benchmark:
-        f'{output_directory}/'+'benchmarks/8_gene_trees/{group}.txt'
+        f'{output_directory}/'+'benchmarks/8_gene_trees/{chunk}.txt'
     params:
         output_directory = output_directory,
     shell:
-        'mkdir -p {params.output_directory}/8_gene_trees && iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{wildcards.group}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{wildcards.group} &> {log}'
-
+        """
+        mkdir -p {params.output_directory}/8_gene_trees
+        
+        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
+            if [[ '{{}}' =~ \.faa$ ]]; then
+                iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}
+            else
+                iqtree -st DNA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m HKY+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}
+            fi
+        '
+        """
 
 rule gene_trees_done:
     input:
@@ -359,7 +286,7 @@ rule gene_trees_done:
 
 rule validate_gene_trees:
     input:
-        f'{output_directory}/done/8_all_gene_trees_done.done'
+        f'{output_directory}/done/8_all_gene_trees_done.done',
     output:
         touch(f'{output_directory}/done/8.5_gene_trees_validated.done')
     conda:
@@ -402,7 +329,7 @@ rule speciesrax:
     log:
         f'{output_directory}/logs/10_speciesrax.log'
     shell:
-        'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prune-species-tree --si-estimate-bl --si-quartet-support --prefix {params.prefix} &> {log}'
+        'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prefix {params.prefix} &> {log}'
 
 rule prep_for_tax2tree:
     input:
