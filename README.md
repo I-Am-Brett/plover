@@ -5,6 +5,7 @@
     <ol start="A" type="A">
         <li>What are configfiles and how do I make them</li>
         <li>What is the min-genes variable?</li>
+        <li>What is the gene_tree_type variable</li>
     </ol>
 3. Nerdy details 
 
@@ -19,28 +20,27 @@ git clone https://github.com/wwood/plover.git
 ## Running
 Run Plover using the command
 ```
-{path/to/plover/directory/location}/Plover --config {path/to/configfile}.yaml  
+{path/to/plover/directory/location}/plover --config {path/to/configfile}.yaml  
 ```
 *Replace the {path/to/plover/directory/location} with the directory location of where you downloaded Plover to using the git clone command*
 
 *Replace the {path/to/configfile} with the file location of your configfile... see below*
 
 ### What are configfiles and how do I make them?
-Configfiles are the "directions" for Snakemake, which Plover is assembled with. They are what makes your use of Plover different to mine, by modifying variables like "which species to use", "which outgroup to use on the final tree", and "where to save the Plover working directory (all the gene and species trees + files in-between)
+Configfiles are the "instructions" for Snakemake, which is the tool Plover is made with. They are what makes your use of Plover different to mine, by modifying variables like "which species to use", "which tool to use to make the gene trees", and "where to save the Plover working directory (all the gene and species trees + the files in-between)".
 
 The Plover configfile uses the following variables:
 ```
 min_genes:
-outgroup_taxon: 
 output_directory: 
 gene_tree_type:
-proteomes:
+nucleotides:
 
 *example usage:*
 
 min_genes: 3
 output_directory: path/to/where/I/want/Plover/results
-Nucleotides:
+nucleotides:
 - path/to/flu/genome.fna
 - path/to/covid/genome.fna
 - path/to/common_cold/genome.fna
@@ -49,8 +49,8 @@ Nucleotides:
 
 You can make it yourself in any text editor and save as a .yaml file or edit the "draft_config.yaml" file. The key takeaways for formatting are:
 - Every variable is on a new line.
-- Min_genes, outgroup_taxon, output_directory, and gene_tree_type variables are followed immediately after the colons (:)
-- Proteomes are typed after the "proteomes:" text, one new line per proteome, with a "- " at the start.
+- The variables min_genes, output_directory, and gene_tree_type are followed immediately after the colons (:)
+- nucleotides are typed after the "proteomes:" text, one new line per proteome, with a "- " at the start.
 
 ### What is the min_genes variable?
 Plover uses a min_genes variable to avoid making repetitive gene trees.
@@ -89,13 +89,13 @@ However, you can tell snakemake where to download and install the conda environm
 snakemake ... --use-conda --conda-prefix path/to/directory/location
 ```
 
-To avoid having to do that every single time you need to run Plover, we've made the Plover wrapper (the file that is just named Plover). This file automatically downloads and installs the conda environments to a folder called "conda_envs" in the Plover directory.
+To avoid having to do that every single time you need to run Plover, we've made the Plover wrapper (the file that is just named plover). This file automatically downloads and installs the conda environments to a folder called "conda_envs" in the Plover directory.
 
 **Explaining the wrapper a little bit...**
 
-In terms of what code Plover actually depends on, it would be the Plover_Backend.smk file. This is the Snakemake pipeline that says "starting from the proteome files: find gene families; create gene trees; and use those to make the species tree". This pipeline uses both pre-existing conda tools (e.g.: IQ-Tree) but also lots of scripts we've made for parsing/analysing the outputs between these tools.
+In terms of what code Plover actually depends on, it would be the Plover_Backend.smk file. This is the Snakemake pipeline that says "starting from the nucleotide files: find any and all ORFs, identify gene families; create gene trees; and use those to make the species tree". This pipeline uses both pre-existing conda tools (e.g.: IQ-Tree) but also lots of scripts we've made for parsing/analysing the outputs between these tools.
 
-The wrapper just says: "run the Plover_Backend.smk file using the user inputs, but automatically add the "--use-conda" and "--conda-prefix" arguments in. 
+The wrapper just says: "run the Plover_Backend.smk file using the user inputs, but automatically add the '--use-conda' and '--conda-prefix' arguments in". 
 
 This is designed so that you don't have to worry about setting those arguments every single time you run Plover. If you would like to modify the location of Plover's conda environment installations, feel free to edit the Plover wrapper to manually set a directory path, or just run the Plover_Backend.smk file while adding in those options. 
 
