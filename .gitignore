@@ -159,3 +159,5 @@ cython_debug/
 # Test stuff
 Testing
 testing
+.snakemake
+tmp

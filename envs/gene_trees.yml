@@ -1,0 +1,17 @@
+name: gene_trees
+channels:
+  - bioconda
+  - conda-forge
+  - defaults
+dependencies:
+  - _libgcc_mutex=0.1=conda_forge
+  - _openmp_mutex=4.5=2_gnu
+  - fasttree=2.1.11=h031d066_4
+  - iqtree=2.2.6=h21ec9f0_0
+  - libgcc-ng=13.2.0=h807b86a_5
+  - libgomp=13.2.0=h807b86a_5
+  - libstdcxx-ng=13.2.0=h7e041cc_5
+  - libzlib=1.2.13=hd590300_5
+  - parallel=20170422=pl5.22.0_0
+  - perl=5.22.0.1=0
+prefix: /home/n10461116/e/iqtree-v2.2.2.9

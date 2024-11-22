@@ -12,8 +12,11 @@ dependencies:
   - libgfortran5=13.2.0=ha4646dd_5
   - libgomp=13.2.0=h807b86a_5
   - libstdcxx-ng=13.2.0=h7e041cc_5
+  - libxcrypt=4.4.36=hd590300_1
   - libzlib=1.2.13=hd590300_5
   - mpi=1.0=openmpi
   - openmpi=4.1.6=hc5af2df_101
+  - parallel=20240922=ha770c72_0
+  - perl=5.32.1=7_hd590300_perl5
   - zlib=1.2.13=hd590300_5
 prefix: /home/n10461116/e/generax-v2.0.4

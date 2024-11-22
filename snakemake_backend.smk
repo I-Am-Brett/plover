@@ -8,6 +8,12 @@ import glob
 nucleotides = config['nucleotides']
 output_directory = config['output_directory']
 min_genes = config['min_genes']
+gene_tree_type = config['gene_tree_type']
+if gene_tree_type == 'fasttree' or gene_tree_type == 'iqtree':
+    pass
+else:
+    raise ValueError("gene_tree_type must be 'fasttree' or 'iqtree'")
+    exit()
 
 # Get relative script directories from workflow location
 snakemake_dir = f'{workflow.basedir}/bin'
@@ -21,12 +27,13 @@ validate_gene_trees = f'{snakemake_dir}/validate_trees.r'
 prep_for_tax2tree = f'{snakemake_dir}/prep_for_tax2tree.py'
 taxonomies = f'{workflow.basedir}/taxonomies'
 create_chunks = f'{snakemake_dir}/create_chunks.py'
+monophyletic_tester = f'{snakemake_dir}/monophyletic_tester.py'
 
 print("Found {} nucleotides to process, writing to {}".format(len(nucleotides), output_directory))
         
 rule all:
     input:
-        f'{output_directory}/12_final_species_tree/plover_species_tree.tree'
+        f'{output_directory}/done/11_monophyleticity_test.done'
 
 ###########################
 ##### GENERATE CLUSTERS #####
@@ -39,7 +46,7 @@ rule make_orfs:
         orfs_folder = directory(f'{output_directory}/0_orfs'),
         done=touch(f'{output_directory}/done/0_orfs.done'),
     conda:
-        "envs/General.yml"
+        f"{snakemake_envs}/general.yml"
     shell:
         """
         mkdir -p {output.orfs_folder}
@@ -67,7 +74,6 @@ rule rename_and_concatenate_proteomes:
         nuc_fasta=f'{output_directory}/1_nucleomes.fasta',
         done=touch(f'{output_directory}/done/1_proteomes.fasta.done'),
     params:
-        # space_sep = lambda wildcards, input, output, threads: ' '.join(input)
         proteome_path = f'{output_directory}/0_orfs/proteins',
         nucleome_path = f'{output_directory}/0_orfs/nucleotides'
     resources:
@@ -75,9 +81,8 @@ rule rename_and_concatenate_proteomes:
     log:
         f'{output_directory}/'+'logs/1_rename_and_concatenate_proteomes.log'
     conda:
-        "envs/General.yml" 
+        f"{snakemake_envs}/general.yml" 
     shell:
-        # Necessary at least because phanotate makes some duplicate names?
         """
         {rename_proteomes} --proteome-files {params.proteome_path} > {output.fasta} 2> {log}
         {rename_proteomes} --proteome-files {params.nucleome_path} > {output.nuc_fasta} 2>> {log}
@@ -97,7 +102,7 @@ rule orthology_cluster:
         mem_mb = 10000, #Bacilli used ~4GB so this is overkill but at least it won't crash
         runtime = "5d",
     conda:
-        "envs/mmseqs2-v14.7e284.yml"
+        f"{snakemake_envs}/mmseqs2-v14.7e284.yml"
     log:
         f'{output_directory}/'+'logs/2_shared_genes_detection.log'
     shell:
@@ -114,7 +119,7 @@ rule explode_cluster_seqs:
     resources:
         mem_mb = 10000, 
     conda:
-        "envs/General.yml" 
+        f"{snakemake_envs}/general.yml" 
     shell:
         'mkdir -p {output_directory}/3_all_shared_genes_seqs/ && python {explode_clusters} --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output_directory}/3_all_shared_genes_seqs/ &> {log}'
 
@@ -129,7 +134,7 @@ rule reduce_cluster_count_choosing:
         chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
         done=touch(f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'),
     conda:
-        "envs/subset_clusters.yml"
+        f"{snakemake_envs}/subset_clusters.yml"
     log:
         f'{output_directory}/'+'logs/4_reduce_count_of_genes_for_analysis.log'
     resources:
@@ -152,7 +157,7 @@ rule reduce_cluster_count_softlink:
     output:
         cluster_dir = directory(f'{output_directory}/5_chosen_shared_genes')        
     conda:
-        "envs/General.yml" 
+        f"{snakemake_envs}/general.yml" 
     shell:
         'mkdir -p {output} && cat {input.chosen_paths} |parallel ln -nsf {{}} {output.cluster_dir}/'
 
@@ -162,7 +167,7 @@ checkpoint create_chunks:
     output:
         chunks = directory(f'{output_directory}/5.5_chosen_shared_genes_chunks')
     conda:
-        "envs/subset_clusters.yml"
+        f"{snakemake_envs}/subset_clusters.yml"
     shell:
         "python {create_chunks} --input {input.cluster_dir} --output {output.chunks} --chunk-size 400"
 
@@ -185,7 +190,7 @@ rule align_clusters:
     output:
         done = touch(f'{output_directory}/done/6_alignments_done/'+'{chunk}.done'),
     conda:
-        "envs/famsa.yml" 
+        f"{snakemake_envs}/famsa.yml" 
     threads: 2
     resources:
         mem_mb = 6000, # Very overkill... maybe ?
@@ -208,7 +213,7 @@ rule bmge:
     output:
         touch(f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done'),
     conda:
-        "envs/bmge-v1.12.yml"
+        f"{snakemake_envs}/bmge-v1.12.yml"
     log:
         f"{output_directory}/logs/7_alignment_trimming/"+"{chunk}.log"
     benchmark:
@@ -229,25 +234,6 @@ rule bmge:
             fi
         '
         """
-        
-# rule gene_trees:
-#     input:
-#         f'{output_directory}/done/7_alignment_trimming_done/'+'{group}.done',
-#     output:
-#         touch(f'{output_directory}/done/8_gene_trees_done/'+'{group}.done'),
-#     conda:
-#         "envs/iqtree-v2.2.2.9.yml"
-#     threads: 20
-#     resources:
-#         mem_mb = 80000,
-#     log:
-#         f'{output_directory}/'+'logs/8_gene_trees/{group}.log'
-#     benchmark:
-#         f'{output_directory}/'+'benchmarks/8_gene_trees/{group}.txt'
-#     params:
-#         output_directory = output_directory,
-#     shell:
-#         'mkdir -p {params.output_directory}/8_gene_trees && iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{wildcards.group}.bmge --redo -keep-ident -nt {threads} -madd LG4X,LG4M,LG+C10,LG+C20,LG+C30,LG+C40,LG+C50,LG+C60,C10,C20,C30,C40,C50,C60 -m TEST -bb 1000 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{wildcards.group} &> {log}'
 
 rule gene_trees:
     input:
@@ -255,7 +241,7 @@ rule gene_trees:
     output:
         touch(f'{output_directory}/done/8_gene_trees_done/'+'{chunk}.done'),
     conda:
-        "envs/iqtree-v2.2.2.9.yml"
+        f"{snakemake_envs}/gene_trees.yml"
     threads: 20
     resources:
         mem_mb = 80000,
@@ -268,12 +254,19 @@ rule gene_trees:
     shell:
         """
         mkdir -p {params.output_directory}/8_gene_trees
-        
         cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
-            if [[ '{{}}' =~ \.faa$ ]]; then
-                iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}
+            if [[ '{gene_tree_type}' == 'iqtree' ]]; then
+                if [[ '{{}}' =~ \.faa$ ]]; then
+                    iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}
+                else
+                    iqtree -st DNA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m HKY+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}
+                fi
             else
-                iqtree -st DNA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m HKY+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}
+                if [[ '{{}}' =~ \.faa$ ]]; then
+                    fasttree {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}
+                else
+                    fasttree -nt {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}
+                fi
             fi
         '
         """
@@ -290,7 +283,7 @@ rule validate_gene_trees:
     output:
         touch(f'{output_directory}/done/8.5_gene_trees_validated.done')
     conda:
-        "envs/ape_R.yml"
+        f"{snakemake_envs}/ape_R.yml"
     shell:
         'Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees'
 
@@ -301,7 +294,7 @@ rule generate_speciesrax_families:
         families_done = touch(f'{output_directory}/done/9_speciesrax_families.done'),
         families = f'{output_directory}/9_families.txt'
     conda:
-        "envs/General.yml"
+        f"{snakemake_envs}/general.yml"
     resources:
         mem_mb = 1000,
         runtime = "1d"
@@ -325,35 +318,30 @@ rule speciesrax:
     benchmark:
         f'{output_directory}/benchmarks/10_speciesrax.txt'
     conda:
-        "generax-v2.0.4"
+        f"{snakemake_envs}/generax-v2.0.4.yml"
     log:
         f'{output_directory}/logs/10_speciesrax.log'
     shell:
         'mpiexec -np {threads} generax --families {input.families} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prefix {params.prefix} &> {log}'
 
-rule prep_for_tax2tree:
+rule copy_species_tree:
     input:
-        {taxonomies}
+        species_tree = f'{output_directory}/10_speciesrax/species_trees/inferred_species_tree.newick'
     output:
-        tsv=f'{output_directory}/11_prepare_taxonomy/taxonomy_for_tax2tree.tsv'
-    conda:
-        "envs/General.yml"
-    resources:
-        mem_mb = 1000,
-    params:
-        middle = f'{output_directory}/11_prepare_taxonomy/prep_for_tax2tree'
+        touch(f'{output_directory}/done/10_species_tree_copied.done'),
+        final_tree = f'{output_directory}/plover_species_tree.nwk'
     shell:
-        "mkdir -p 11_prepare_taxonomy && cut -f1,3 {input} > {params.middle} && {prep_for_tax2tree} --input {params.middle} > {output.tsv}"
+        'cp {input.species_tree} {output.final_tree}'
 
-rule tax2tree:
+rule test_monophyleticity:
     input:
-        map=f'{output_directory}/11_prepare_taxonomy/taxonomy_for_tax2tree.tsv',
-        species_tree=f'{output_directory}/10_speciesrax/species_trees/inferred_species_tree.newick',
+        species_tree = f'{output_directory}/plover_species_tree.nwk',
+        taxonomy = {taxonomies}
     output:
-        tree=f'{output_directory}/12_final_species_tree/plover_species_tree.tree',
+        touch(f'{output_directory}/done/11_monophyleticity_test.done')
     conda:
-        "envs/tax2tree.yml",
-    resources:
-        mem_mb = 1000,
+        f"{snakemake_envs}/monophyletic_tester.yml"
+    params:
+        mono_output = f'{output_directory}/11_monophyleticity_test'
     shell:
-        "mkdir -p 12_final_species_tree && t2t decorate --consensus-map {input.map} -o {output.tree} -t {input.species_tree}"
+        'mkdir {params.mono_output} && python {monophyletic_tester} --tree {input.species_tree} --tax {input.taxonomy} --output {params.mono_output}/monophyleticity_test.tsv'

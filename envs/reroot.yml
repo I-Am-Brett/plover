@@ -1,9 +1,0 @@
-channels:
-  - conda-forge
-  - bioconda
-  - anaconda
-dependencies:
-  - python
-  - dendropy
-  - polars
-  - ipython

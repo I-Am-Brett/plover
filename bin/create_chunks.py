@@ -12,6 +12,8 @@ args = parser.parse_args()
 os.makedirs(args.output, exist_ok=True)
 
 all_files = os.listdir(args.input)
+# remove the .snakemake_timestamp
+all_files = [file for file in all_files if not file.endswith('.snakemake_timestamp')] 
 all_files_headers = {}
 # Loop through all_files and count how many ">" are in each file
 for all_file in tqdm(all_files):
@@ -28,6 +30,7 @@ for all_file in tqdm(all_files_headers.keys()):
     if all_file_header > args.chunk_size:
         chunks[next_chunk].append(all_file)
         next_chunk += 1
+        continue
     chunks[current_chunk].append(all_file)
     current_headers_count += all_files_headers[all_file]
     if current_headers_count > args.chunk_size:

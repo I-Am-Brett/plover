@@ -33,24 +33,24 @@ The Plover configfile uses the following variables:
 min_genes:
 outgroup_taxon: 
 output_directory: 
+gene_tree_type:
 proteomes:
 
 *example usage:*
 
 min_genes: 3
-outgroup_taxon: ecoli
 output_directory: path/to/where/I/want/Plover/results
-proteomes:
-- path/to/flu/proteome.faa
-- path/to/covid/proteome.faa
-- path/to/common_cold/proteome.faa
-- path/to/ecoli/proteome.faa
+Nucleotides:
+- path/to/flu/genome.fna
+- path/to/covid/genome.fna
+- path/to/common_cold/genome.fna
+- path/to/ecoli/genome.fna
 ```
 
 You can make it yourself in any text editor and save as a .yaml file or edit the "draft_config.yaml" file. The key takeaways for formatting are:
 - Every variable is on a new line.
-- Min_genes, outgroup_taxon, and outgroup_taxon variables are followed immediately after the colons (:)
-- Proteomes are typed after the proteomes: text, one new line per proteome, with a "- " at the start.
+- Min_genes, outgroup_taxon, output_directory, and gene_tree_type variables are followed immediately after the colons (:)
+- Proteomes are typed after the "proteomes:" text, one new line per proteome, with a "- " at the start.
 
 ### What is the min_genes variable?
 Plover uses a min_genes variable to avoid making repetitive gene trees.
@@ -69,6 +69,13 @@ Importantly, min_genes isn't a hard-defined number of how many gene trees you wi
 What's important to consider is the organisms you're looking at. Organisms like bacteria or eukaryotes will have a lot of shared genes, so setting the min_genes to a high number like 50 or even 100 is beneficial. However, if you're looking at viruses, this number might want to come down a lot. While there are certainly some viruses with over 100 genes, many of them are only in the single digits. So using a smaller number like 3 or 4 would suffice as well. At the same time though, at such a small number, you might as well just include all the genes if it won't add too much time.
 
 As annoying as it might be, there is no right answer to how many min_genes to select. 
+
+### What is the gene_tree_type variable?
+Plover includes two options for making gene trees: IQ-Tree, or FastTree. 
+
+For accuracy, IQ-Tree is recommended (gene_tree_type: iqtree).
+
+For speed, especially if working with large datasets (>2000 species with conserved genes), FastTree is recommended (gene_tree_type: fasttree).
 
 ## Nerdy stuff
 ### CONDA ENVIRONMENT LOCATION / WHY USE A WRAPPER
