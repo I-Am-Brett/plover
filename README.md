@@ -77,8 +77,28 @@ For accuracy, IQ-Tree is recommended (gene_tree_type: iqtree).
 
 For speed, especially if working with large datasets (>2000 species with conserved genes), FastTree is recommended (gene_tree_type: fasttree).
 
+## Things have gone wrong (common issues)?
+### LockException
+```
+Building DAG of jobs...
+LockException:
+Error: Directory cannot be locked. Please make sure that no other Snakemake process is trying to create the same files in the following directory:
+{path/to/directory}
+If you are sure that no other instances of snakemake are running on this directory, the remaining lock was likely caused by a kill signal or a power loss. It can be removed with the --unlock argument.
+```
+This is an error made by Snakemake itself. It tends to happen when you 'unexpectedly' turn off Plover while one of the jobs are still running. Most jobs die with Plover, but sometimes it will keep carrying on until it finishes the active job.
+Snakemake doesn't really like to see jobs have still been running since it shut down, so it needs confirmation that things are still working as normal.
+To fix this, just add the following.
+```
+{path/to/plover/directory}/plover --config {path/to/config.yaml} --unlock
+```
+The --unlock tells Snakemake to ignore what's happened. Then you're free to run Plover again as normal with
+```
+{path/to/plover/directory}/plover --config {path/to/config.yaml} 
+```
+
 ## Nerdy stuff
-### CONDA ENVIRONMENT LOCATION / WHY USE A WRAPPER
+### Conda environment location / why use a wrapper?
 This tool uses a lot of conda environments that need to be downloaded and installed by Snakemake to run. Snakemake knows how to handle this process itself, but by default it will download the conda environments to the current working directory. This can be annoying as it requires having to download and install the environments every single time you use Plover (if you're running it from different working directories), which is both time-consuming, and clutters your conda environments list when using:
 ``` 
 conda info --envs
