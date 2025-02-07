@@ -10,6 +10,7 @@
 3. Things have gone wrong (common issues)
     <ol start="A" type="A">
         <li>LockException</li>
+    </ol>
 4. Nerdy details 
 
 ## Installation
