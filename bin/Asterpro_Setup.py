@@ -11,8 +11,8 @@ def extract_and_format_headers(input_folder1, output_file1):
     with open(output_file1, 'w') as outfile:
         # Iterate over all files in the input folder
         files_list = os.listdir(input_folder1)
-        for filename in tqdm(files_list, desc="Processing .faa files"):
-            if filename.endswith(".faa"):
+        for filename in tqdm(files_list, desc="Processing .aln files"):
+            if filename.endswith(".aln"):
                 filepath = os.path.join(input_folder1, filename)
                 
                 with open(filepath, 'r') as infile:
@@ -73,14 +73,14 @@ if __name__ == "__main__":
 
     folder = args.folder
 
-    input_folder1 = os.path.join(folder, "5_orthology_clusters")
+    input_folder1 = os.path.join(folder, "6_alignments")
     output_file1 = os.path.join(folder, "AsterPro3/Map")
     input_folder2 = os.path.join(folder, "8_gene_trees")
     output_file2 = os.path.join(folder, "AsterPro3/Trees_Full.nwk")
-    input_folder3 = os.path.join(folder, "SpeciesRaxes")
-    output_file3 = os.path.join(folder, "AsterPro3/Trees_SpeciesRax.nwk")
-    input_folder4 = os.path.join(folder, "9_subsets")
-    output_file4 = os.path.join(folder, "AsterPro3/Pruned_Trees.nwk")
+    # input_folder3 = os.path.join(folder, "SpeciesRaxes")
+    # output_file3 = os.path.join(folder, "AsterPro3/Trees_SpeciesRax.nwk")
+    # input_folder4 = os.path.join(folder, "9_subsets")
+    # output_file4 = os.path.join(folder, "AsterPro3/Pruned_Trees.nwk")
     outfolder = os.path.join(folder, "AsterPro3")
 
     os.makedirs(outfolder, exist_ok=True)

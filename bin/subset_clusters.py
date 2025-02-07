@@ -1,0 +1,345 @@
+import argparse
+import datetime
+import os
+import re
+import logging
+import pandas as pd
+import numpy as np
+from tqdm import tqdm, utils
+from collections import defaultdict
+from scipy.sparse import csr_matrix
+
+# Set up logging format (yyyy/mm/dd hh:mm:ss {AM/PM} {level}: {message})
+def setup_logging():
+    loglevel = logging.INFO
+    logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+
+# Custom tqdm wrapper so that the loading bars have the same prefix as the log messages 
+def logging_tqdm(iterable, desc="Processing", **kwargs):
+    #Custom tqdm wrapper for logging with consistent formatting.
+    logger = logging.getLogger()
+    handler = logger.handlers[0]
+    formatter = handler.formatter
+
+    # Create a custom log record with the correct timestamp
+    log_record = logging.LogRecord(name="", level=logging.INFO, pathname="", lineno=0, msg="", args=None, exc_info=None)
+    log_time = formatter.formatTime(log_record, datefmt='%Y/%m/%d %I:%M:%S %p')  # Match your date format
+
+    # Create the tqdm description
+    log_message = f"{log_time} INFO: {desc}"
+    return tqdm(iterable, desc=log_message, **kwargs)
+
+# Read in the orthology file and create a binary matrix of gene presence/absence in species
+def make_initial_matrix(cluster_file, fasta_files):
+    # Read the fasta files and update 1. a dictionary of genes (files) with the species in each gene, and 2, a dictionary of species with the genes they contain
+    gene_dict = defaultdict(list)
+    species_set = set()
+    #multi_copy_genes = set()
+
+    # Open the orthology_cluster.tsv file (tab-separated, col1 = gene name (fasta file name) and col2 = species name)
+    # Delete any genes that are not in the fasta files list (these have already been filtered out)
+    # Loop through the remaining rows and add the gene/species to the gene_dict and species_dict
+    gene_dataframe = pd.read_csv(cluster_file, sep='\t', header=None)
+    gene_dataframe[0] = gene_dataframe[0].astype(str)
+    gene_dataframe = gene_dataframe[gene_dataframe[0].isin(fasta_files)]
+    for gene, species in logging_tqdm(gene_dataframe.itertuples(index=False), total=len(gene_dataframe), desc='Reading in orthology file'):
+        species_name = species.split('_')[0]
+        #if species_name in gene_dict[gene]:
+        #    multi_copy_genes.add(gene)
+        gene_dict[gene].append(species_name)
+        #species_dict[species_name].append(gene)
+        species_set.add(species_name)
+
+    # Create a list of all species and a list of all genes
+    species = list(species_set)
+    genes = list(gene_dict.keys())
+    # Delete any genes that are in the multi_copy_genes set
+    #for gene in multi_copy_genes:
+    #    del gene_dict[gene]
+    species.sort()
+    genes.sort()
+
+    # Create an empty numpy binary matrix to store the presence/absence of genes in species
+    logging.info(f'Creating gene presence/absence matrix with {len(genes)} genes and {len(species)} species')
+    og_matrix = np.zeros((len(genes), len(species)), dtype=bool)
+
+    # Fill the matrix with the presence/absence of genes in species
+    for i, gene in enumerate(logging_tqdm(genes, desc='Filling matrix')):
+        for s1 in gene_dict[gene]:
+            j = species.index(s1)
+            og_matrix[i, j] = 1
+
+    return og_matrix, species, genes
+
+
+# Create a cooccurrence matrix to identify which pairs to not include in the set cover problem (they will never meet the minimum cover requirement)
+def get_matching_pairs(tmp_matrix, coverage_threshold):
+    logging.info("Creating cooccurrence matrix")
+    sparse_matrix = csr_matrix(tmp_matrix, dtype=int) # Convert the matrix to a sparse matrix for speed
+    sparse_matrix_t = sparse_matrix.T # Premake the transpose (sometimes it gets cranky doing it on the fly if it's a big matrix)
+    tmp_matrix = sparse_matrix_t @ sparse_matrix # Create the pairwise matrix (transpose * itself)
+    shared_gene_matrix = tmp_matrix.toarray().astype(int) # Convert back to numpy for easier manipulation
+
+    logging.info(f"I. Identifying species pairs that share at least one gene, but do not meet the minimum cover requirement ({coverage_threshold})")
+    underrepresented_species = np.argwhere((shared_gene_matrix > 0) & (shared_gene_matrix < coverage_threshold))
+    underrepresented_species = underrepresented_species[underrepresented_species[:, 0] != underrepresented_species[:, 1]] # Get rid of self-self pairs
+    underrepresented_species = np.sort(underrepresented_species, axis=1) # sort the pairs so that [i, j] and [j, i] are in the same order (only [i, j] will be kept)
+    underrepresented_species = pd.DataFrame(underrepresented_species).drop_duplicates().values # Get rid of any duplicate pairs ... pandas is faster than numpy for this
+    underrepresented_species = np.array(underrepresented_species) # Convert back to a numpy array
+    logging.info(f"I. Found {len(underrepresented_species)} species pairs that share at least one gene, but do not meet the minimum cover requirement ({coverage_threshold})")
+
+    logging.info(f"II. Identifying species pairs that share at least ({coverage_threshold}) gene/s")
+    matching_pairs = np.argwhere(shared_gene_matrix >= coverage_threshold)
+    matching_pairs = matching_pairs[matching_pairs[:, 0] != matching_pairs[:, 1]]
+    matching_pairs = np.sort(matching_pairs, axis=1) 
+    matching_pairs = pd.DataFrame(matching_pairs).drop_duplicates().values 
+    matching_pairs = np.array(matching_pairs)
+    logging.info(f"II. Found {len(matching_pairs)} species pairs that share at least ({coverage_threshold}) gene/s")
+    
+    return matching_pairs, underrepresented_species
+
+
+# Avoid using more than 100GB of memory
+# Fomula for memory usage: (num_pairs * num_genes)/1,000,000,000
+# (1 bool cell in numpy = 1 byte ... bytes to GB = byte/1,000,000,000)
+# Formula to calculate the number of cols/rows to be loaded at once: (max memory * 1,000,000,000)/(other variable)
+# We'll also just add a 10% buffer to the max memory to account for any other memory usage
+# If the number of cols/rows we can safely load is more than the number of cols/rows, we'll just load the entire matrix
+def assess_memory_constraints(num_pairs, num_genes):
+    if num_pairs == 0 or num_genes == 0:
+        r_lim = 0
+        c_lim = 0
+    else:
+        max_memory = 100
+        byte_to_gb_conversion = 1000000000
+        r = (max_memory*byte_to_gb_conversion)/(num_pairs)
+        r_lim = int(min((r-(r*0.1)), num_genes))
+        c = (max_memory*byte_to_gb_conversion)/(num_genes)
+        c_lim = int(min((c-(c*0.1)), num_pairs))
+    return r_lim, c_lim
+
+
+# Update the cooccurrence matrix with the new genes to be added
+def update_cooccurrence_matrix(tmp_matrix, selected_genes, cooccurrence_matrix, pair_indices, matching_pairs, iteration_counter):
+    filtered_tmp_matrix = tmp_matrix[selected_genes] # filter the matrix to only include the genes to be added
+    filtered_sparse_matrix = csr_matrix(filtered_tmp_matrix, dtype=int) # convert the filtered matrix to a sparse matrix for speed
+    filtered_sparse_matrix_t = filtered_sparse_matrix.T # pre-make the transpose of the filtered matrix 
+    filtered_pairwise_matrix = filtered_sparse_matrix_t @ filtered_sparse_matrix # create the pairwise matrix
+    filtered_pairwise_matrix = filtered_pairwise_matrix.tocoo() # convert the pairwise matrix to a COO matrix for faster access
+
+    #total_pairs_for_tqdm = filtered_pairwise_matrix.nnz
+    #pairwise_dict = {(i, j): val for i, j, val in zip(filtered_pairwise_matrix.row, filtered_pairwise_matrix.col, filtered_pairwise_matrix.data)}
+    rows = filtered_pairwise_matrix.row
+    cols = filtered_pairwise_matrix.col
+    data = filtered_pairwise_matrix.data
+    pair_tuples = list(zip(rows, cols))
+    pair_indices_array = np.array([pair_indices.get(pair, -1) for pair in pair_tuples])
+    # If pair_indices_array is empty, return the cooccurrence matrix as is
+    if len(pair_indices_array) != 0:
+        logging.info(f"Iteration {iteration_counter} - Updating the cooccurrence-tracking matrix with the new genes to be added")
+        # for i, j in matching_pairs:
+        #     if (i, j) in pairwise_dict:
+        #         cell_to_copy = pairwise_dict[(i, j)]
+        #         current_index = pair_indices[(i, j)]
+        #         cooccurrence_matrix[0, current_index] += cell_to_copy
+        valid_mask = pair_indices_array >= 0
+        valid_indices = pair_indices_array[valid_mask]
+        valid_data = data[valid_mask]
+        np.add.at(cooccurrence_matrix[0], valid_indices, valid_data)
+    return cooccurrence_matrix
+
+
+# For all the pairs that will never meet the minimum cover requirement, just add all their shared genes to the matrix
+def update_underrepresented_species(underrepresented_species, tmp_matrix, chosen_genes, current_representation, matching_pairs, c_lim, pair_indices, iteration_counter):
+    genes_to_add = set()
+    species_to_genes = defaultdict(set)
+
+    # Create a dictionary of species to genes
+    for col in range(tmp_matrix.shape[1]):
+        species_to_genes[col] = set(np.where(tmp_matrix[:, col])[0])
+    
+    # Add all the shared genes between the species pairs to the matrix
+    for i, j in logging_tqdm(underrepresented_species, desc='Identifying genes to add for species pairs that will never meet the minimum cover requirement'):
+        genes_to_add.update(species_to_genes[i].intersection(species_to_genes[j]))
+    genes_to_add = list(genes_to_add)
+    logging.info(f"Adding {len(genes_to_add)} genes to the matrix for species pairs that will never meet the minimum cover requirement")
+
+    current_representation = update_cooccurrence_matrix(tmp_matrix, genes_to_add, current_representation, pair_indices, matching_pairs, iteration_counter)
+    
+    chosen_genes.extend(list(genes_to_add))
+    return chosen_genes, current_representation
+
+
+# Update the gene list and matrix to exclude the genes that have already been chosen
+def update_gene_variables(tmp_matrix, chosen_genes, gene_list, iteration_counter):
+    logging.info(f"Iteration {iteration_counter} - Updating the gene list and matrix to exclude the genes that have already been chosen (can take a few minutes if many genes chosen)")
+    #gene_list_array = np.array(gene_list)
+    #mask = np.ones(len(gene_list_array), dtype=bool)
+    #mask[chosen_genes] = False
+    #gene_list = gene_list_array[mask].tolist()
+    chosen_genes = []
+    return tmp_matrix, chosen_genes, gene_list
+
+
+# Assess the rows of the matrix to determine which gene will cover the most species
+def assess_rows(current_representation, min_covers, r_lim, pairs, iteration_counter, tmp_matrix, hello_sparse_matrix):
+    logging.info(f"Iteration {iteration_counter} - Identifying the rows that provide the most coverage")
+    scores = []
+
+    # Get the indices of the pairs that still need to be covered
+    needed_pairs = np.where(current_representation < min_covers)[1]
+    pairs = [pairs[i] for i in needed_pairs]
+    pair_indices_i = np.array([pair[0] for pair in pairs])
+    pair_indices_j = np.array([pair[1] for pair in pairs])
+
+    logging.info(f"Iteration {iteration_counter} - Assessing gene coverage for {len(pairs)} species pairs left to cover")
+    for start_chunk in range(0, hello_sparse_matrix.shape[0], r_lim):
+        end_chunk = min(start_chunk + r_lim, hello_sparse_matrix.shape[0])
+        chunk = hello_sparse_matrix[start_chunk:end_chunk, :]
+        # Compute pairwise logical AND directly in sparse format
+        col_0 = chunk[:, pair_indices_i]
+        col_1 = chunk[:, pair_indices_j]
+        cooccurrence_matrix = col_0.multiply(col_1)
+        chunk_scores = cooccurrence_matrix.sum(axis=1).A1  # .A1 converts sparse result to a flat 1D array
+        scores.extend(chunk_scores)
+    return scores
+
+
+# Run the set cover algorithm to identify the genes that will cover the most species
+def get_genes(og_matrix, species, min_covers, gene_list):
+    iteration_counter = 0
+    matrix_copy = og_matrix.copy()
+    sparse_og_matrix = csr_matrix(matrix_copy, dtype=int)
+
+    # Identify species pairs that share at least one gene
+    matching_pairs, underrepresented_species = get_matching_pairs(matrix_copy, min_covers)
+    logging.info(f"Found {len(matching_pairs)+len(underrepresented_species)} species pairs with at least one gene in common")
+
+    # Avoid using more than 100GB of memory while loading the pairwise cooccurrence matrix
+    logging.info("Assessing memory logistics and constraints in how much data can be loaded at once")
+    r_lim, c_lim = assess_memory_constraints(len(matching_pairs), len(gene_list))
+    logging.info(f"When loading all rows, able to safely load {c_lim}/{len(matching_pairs)} columns at once")
+    logging.info(f"When loading all columns, able to safely load {r_lim}/{len(gene_list)} rows at once")
+
+    chosen_genes = []
+    current_representation = np.zeros([1, len(matching_pairs)], dtype=int)
+    pair_indices = {tuple(pair): idx for idx, pair in enumerate(logging_tqdm(matching_pairs, desc='Precomputing a dictionary of matching pair indices for faster lookups'))}
+
+    logging.info("Analysing species pairs that will never meet the minimum cover requirement")
+    chosen_genes, current_representation = update_underrepresented_species(underrepresented_species, matrix_copy, chosen_genes, current_representation, matching_pairs, c_lim, pair_indices, iteration_counter)
+    chosen_gene_names = [gene_list[i] for i in chosen_genes]
+    matrix_copy = np.delete(matrix_copy, chosen_genes, axis=0)
+    bretts_sparse_matrix = csr_matrix(matrix_copy, dtype=int)
+    previous_genes = []
+
+    while np.any(current_representation < min_covers):
+        matrix_copy, chosen_genes, gene_list = update_gene_variables(matrix_copy, chosen_genes, gene_list, iteration_counter)
+        #sparse_og_matrix = csr_matrix(matrix_copy, dtype=int)
+        iteration_counter += 1
+        logging.info(f"Iteration {iteration_counter} - Starting set cover iteration")
+        all_scores = assess_rows(current_representation, min_covers, r_lim, matching_pairs, iteration_counter, matrix_copy, bretts_sparse_matrix)
+        for previous_gene in previous_genes:
+            all_scores[previous_gene] = 0 # Remove any genes that have already been chosen
+        if iteration_counter==1:
+            max_scores = np.argpartition(all_scores, -min_covers)[-min_covers:]
+            max_scores = [score for score in max_scores if all_scores[score] > 0]
+            chosen_genes.extend(max_scores)
+            previous_genes.extend(max_scores)
+        else:
+            max_score = np.argmax(all_scores)
+            chosen_genes.append(max_score)
+            previous_genes.append(max_score)
+        chosen_gene_names.extend([gene_list[i] for i in chosen_genes])
+        current_representation = update_cooccurrence_matrix(matrix_copy, chosen_genes, current_representation, pair_indices, matching_pairs, iteration_counter)
+        #matrix_copy = np.delete(matrix_copy, chosen_genes, axis=0)
+        logging.info(f"Iteration {iteration_counter} - Selected {len(chosen_genes)} gene/s {[gene_list[i] for i in chosen_genes]}")
+    logging.info(f"Finished set cover algorithm with {len(chosen_genes)} genes")
+    return chosen_gene_names
+
+
+def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_directory, output_directory):
+    logging.info(f"Creating the chosen gene nucleome + proteome lists")
+    final_gene_proteomes = [os.path.join(output_directory, "3_all_shared_genes_seqs/refined_clusters", f"{gene}.faa") for gene in genes_to_use_final]
+    final_gene_nucleomes = [os.path.join(output_directory, "3_all_shared_genes_seqs/refined_clusters", f"{gene}_nucleotide.fna") for gene in genes_to_use_final]
+
+    logging.info(f"Saving the final gene list")
+    final_genes_list = os.path.join(reduce_output_directory, "orthology_clusters_subset")
+    with open(final_genes_list, 'w') as f:
+        for gene in final_gene_proteomes:
+            f.write(f"{gene}\n")
+        # for gene in final_gene_nucleomes:
+        #     f.write(f"{gene}\n")
+
+    # Save the final gene matrix as a csv. Let species be the columns and genes be the rows. Use True/Fasle for presence/absence. Use the final gene list to filter the matrix. Include the species names as the column names and the gene names as the row names.
+    logging.info("Saving the final binary matrix")
+    final_gene_matrix = og_matrix[sorted([genes.index(gene) for gene in genes_to_use_final]), :]
+    final_gene_matrix_pd = pd.DataFrame(final_gene_matrix, index=genes_to_use_final, columns=species)
+    final_data_with_headers = np.vstack([
+        [""] + final_gene_matrix_pd.columns.tolist(),
+        np.column_stack([final_gene_matrix_pd.index, final_gene_matrix_pd.values])
+    ])
+    np.savetxt(os.path.join(reduce_output_directory, "final_binary_matrix.csv"), final_data_with_headers, delimiter=",", fmt="%s")
+
+    #final_gene_matrix_pd.to_csv(os.path.join(reduce_output_directory, "final_binary_matrix.csv"))
+
+    # Also save the original matrix as a csv for comparison
+    logging.info("Saving the original binary matrix")
+    original_gene_matrix = pd.DataFrame(og_matrix, index=genes, columns=species)
+    original_data_with_headers = np.vstack([
+        [""] + original_gene_matrix.columns.tolist(),
+        np.column_stack([original_gene_matrix.index, original_gene_matrix.values])
+    ])
+    np.savetxt(os.path.join(reduce_output_directory, "original_binary_matrix.csv"), original_data_with_headers, delimiter=",", fmt="%s")
+    #original_gene_matrix.to_csv(os.path.join(reduce_output_directory, "original_binary_matrix.csv"))
+
+
+    # Get the final_matrix_transpose * final_matrix and save it as a csv
+    logging.info("Creating the final pairwise matrix")
+    final_matrix = csr_matrix(final_gene_matrix, dtype=int)
+    final_matrix_t = final_matrix.T
+    final_pairwise_matrix = final_matrix_t @ final_matrix
+    final_pairwise_matrix = final_pairwise_matrix.toarray()
+    final_pairwise_matrix = pd.DataFrame(final_pairwise_matrix, index=species, columns=species)
+    pairwise_data_with_headers = np.vstack([
+        [""] + final_pairwise_matrix.columns.tolist(),
+        np.column_stack([final_pairwise_matrix.index, final_pairwise_matrix.values])
+    ])
+    np.savetxt(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"), pairwise_data_with_headers, delimiter=",", fmt="%s")
+    #final_pairwise_matrix.to_csv(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"))
+
+    return final_gene_matrix
+
+
+# MAIN
+if __name__ == '__main__':
+    parent_parser = argparse.ArgumentParser()
+    parent_parser.add_argument('--cluster-fasta-files', help='fasta file folder location', required=True)
+    parent_parser.add_argument('--cluster-file', help='orthology file location', required=True)
+    parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
+    parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
+    args = parent_parser.parse_args()
+
+    setup_logging()
+
+    # Read in clusters from clusters directory
+    logging.info('Reading in cluster fasta files')
+    fasta_files = [os.path.splitext(f)[0] for f in os.listdir(args.cluster_fasta_files) if f.endswith('.faa')]
+    fasta_files.sort()
+    logging.info(f'Found {len(fasta_files)} fasta files in the cluster directory')
+    
+    # Make the initial matrix
+    og_matrix, species, genes = make_initial_matrix(args.cluster_file, fasta_files)
+
+    logging.info(f"Starting set cover problem with {args.min_covers} minimum covers")
+    genes_to_use_final = get_genes(og_matrix, species, args.min_covers, genes)
+    genes_to_use_final.sort()
+
+    # Create the output directory if it doesn't exist
+    reduce_output_directory = os.path.join(args.output_directory, "4_reduce_count_of_genes_for_analysis")
+    os.makedirs(reduce_output_directory, exist_ok=True)
+
+    final_matrix = write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_directory, args.output_directory)
+    # if geremiah == sillyGoose:
+    #     print("I am a silly goose")
+    #Finished :)
+    logging.info("Finished :P")

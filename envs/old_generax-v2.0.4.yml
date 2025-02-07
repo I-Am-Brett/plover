@@ -1,0 +1,19 @@
+name: generax-v2.0.4
+channels:
+  - bioconda
+  - conda-forge
+  - defaults
+dependencies:
+  - _libgcc_mutex=0.1=conda_forge
+  - _openmp_mutex=4.5=2_gnu
+  - generax=2.0.4=h103dbdd_3
+  - libgcc-ng=13.2.0=h807b86a_5
+  - libgfortran-ng=13.2.0=h69a702a_5
+  - libgfortran5=13.2.0=ha4646dd_5
+  - libgomp=13.2.0=h807b86a_5
+  - libstdcxx-ng=13.2.0=h7e041cc_5
+  - libzlib=1.2.13=hd590300_5
+  - mpi=1.0=openmpi
+  - openmpi=4.1.6=hc5af2df_101
+  - zlib=1.2.13=hd590300_5
+prefix: /home/n10461116/e/generax-v2.0.4

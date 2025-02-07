@@ -1,0 +1,45 @@
+rule reduce_cluster_count_choosing:
+    input:
+        new_clusters = f"{output_directory}/done/3_all_shared_genes_seqs/3.7_explode_new_clusters.done"
+    output:
+        chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
+        done=touch(f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'),
+    conda:
+        f"pypy"
+    log:
+        f'{output_directory}/'+'logs/4_reduce_count_of_genes_for_analysis.log'
+    resources:
+        runtime = "2d",
+        mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
+    threads:
+        1
+    params:
+        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs/refined_clusters',
+        cluster_file = f'{output_directory}/3_all_shared_genes_seqs/refined_clusters_file.tsv',
+        min_genes = min_genes,
+    shell:
+        """
+        pypy {subset_clusters} --cluster-file {params.cluster_file} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --output-directory {output_directory} 2> {log}
+        """
+
+rule reduce_cluster_count_softlink:
+    input:
+        chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
+        done=f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'
+    output:
+        cluster_dir = directory(f'{output_directory}/5_chosen_shared_genes')        
+    conda:
+        f"{snakemake_envs}/general.yml" 
+    shell:
+        'mkdir -p {output} && cat {input.chosen_paths} |parallel ln -nsf {{}} {output.cluster_dir}/'
+
+checkpoint create_chunks:
+    input:
+        cluster_dir = f'{output_directory}/5_chosen_shared_genes'
+    output:
+        chunks = directory(f'{output_directory}/5.5_chosen_shared_genes_chunks')
+    conda:
+        f"{snakemake_envs}/subset_clusters.yml"
+    shell:
+        "python {create_chunks} --input {input.cluster_dir} --output {output.chunks} --chunk-size 400"
+
