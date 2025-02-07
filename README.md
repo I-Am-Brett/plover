@@ -7,7 +7,10 @@
         <li>What is the min-genes variable?</li>
         <li>What is the gene_tree_type variable</li>
     </ol>
-3. Nerdy details 
+3. Things have gone wrong (common issues)
+    <ol start="A" type="A">
+        <li>LockException</li>
+4. Nerdy details 
 
 ## Installation
 {SOMETHING ABOUT HAVING SNAKEMAKE XYZ ON CONDA}
