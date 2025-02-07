@@ -1,0 +1,10 @@
+organism_group: bacteria/virus
+min_genes: Number
+gene_tree_type: iqtree/fasttree
+output_directory: path/to/output/directory
+multi_copy_genes: True/False
+nucleotides:
+- path/to/nucleotide.fna
+- path/to/nucleotide.fna
+- path/to/nucleotide.fna
+- path/to/nucleotide.fna
