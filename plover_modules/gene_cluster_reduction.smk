@@ -31,7 +31,17 @@ rule reduce_cluster_count_softlink:
     conda:
         f"{snakemake_envs}/general.yml" 
     shell:
-        'mkdir -p {output} && cat {input.chosen_paths} |parallel ln -nsf {{}} {output.cluster_dir}/'
+        'mkdir -p {output} && cat {input.chosen_paths} |parallel -j1 python {filter_orfs_py} --input {output.cluster_dir} --output {output.cluster_dir}'# --chunk-size 400 ln -nsf {{}} {output.cluster_dir}/'
+
+# rule filter_out_overlapping_orfs:
+#     input:
+#         cluster_dir = f'{output_directory}/5_chosen_shared_genes'
+#     output:
+#         cluster_dir = directory(f'{output_directory}/done/5_overlapping_orfs_filtered.done')
+#     conda:
+#         f"pypy"
+#     shell:
+#         "python {filter_orfs_py} --input {input.cluster_dir} --output {output.cluster_dir} --chunk-size 400"
 
 checkpoint create_chunks:
     input:

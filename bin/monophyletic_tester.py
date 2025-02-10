@@ -1,3 +1,10 @@
+#!/usr/bin/env python3
+__author__ = "Brett Babec"
+__license__ = "GPL3"
+__maintainer__ = "Brett Babec"
+__email__ = "brettbabec@gmail.com"
+__status__ = "Development"
+
 import os 
 import argparse
 import pandas as pd

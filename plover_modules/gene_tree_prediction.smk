@@ -1,7 +1,10 @@
 def detect_groups(wildcards):
     checkpoint_output = checkpoints.create_chunks.get(**wildcards).output[0]
-    chunks = expand(f"{output_directory}/done/8_gene_trees_done/" + "{chunk}.done", chunk = glob_wildcards(os.path.join(checkpoint_output, "{chunk}")).chunk)
-    return [chunk for chunk in chunks]
+    if gene_tree_type == 'iqtree':
+        chunks = expand(f"{output_directory}/done/8_gene_trees_done/iqtree_" + "{chunk}.done", chunk = glob_wildcards(os.path.join(checkpoint_output, "{chunk}")).chunk)
+    else:
+        chunks = expand(f"{output_directory}/done/8_gene_trees_done/fasttree_" + "{chunk}.done", chunk = glob_wildcards(os.path.join(checkpoint_output, "{chunk}")).chunk)
+    return [chunk for chunk in chunks if chunk != '.snakemake_timestamp']
 
 rule align_clusters:
     input:

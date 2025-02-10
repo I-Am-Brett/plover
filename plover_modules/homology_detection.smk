@@ -146,4 +146,3 @@ rule explode_new_clusters:
         output_directory = output_directory
     shell:
         "pypy /home/n10461116/git/plover/testing/explode_new_clusters_hmmer.py --working-directory {params.output_directory} --multi-copy {multi_copy_option} --cleanup True"
-        #--hhsearches {output_directory}/3_all_shared_genes_seqs/3.5_hhsearch --orthology {output_directory}/2_shared_genes_detection/orthology_cluster.tsv --output-folder {output_directory}/3_all_shared_genes_seqs/refined_clusters --proteome {output_directory}/1_proteomes.fasta --multi-copy {multi_copy_option} --output-clusters {output_directory}/3_all_shared_genes_seqs/refined_clusters.tsv"

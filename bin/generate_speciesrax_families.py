@@ -97,7 +97,6 @@ if __name__ == '__main__':
             gene_tree_path = os.path.join(args.gene_trees_directory, filename+'.contree')
             print(f"- family_{family_counter}")
             print(f"starting_gene_tree = {gene_tree_path}")
-            # print(f"mapping = {mapping_file_path}")
             family_counter += 1
 
     logging.info(f"Processed {family_counter-1} families")
