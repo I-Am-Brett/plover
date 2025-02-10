@@ -84,24 +84,7 @@ if __name__ == '__main__':
     # Go through clusters, removing those that contain < 4 members
     ok_clusters = set(clusters.groupby('representative').count().filter(pl.col('count') >= 0)['representative'])
 
-    # Delete clusters if more than half the genes are multi-copy (I.E. there's only 10 species, but 16 genes).
-    # Members are in the format {name}_{id}
-    # We just need to check if the name is the same
     to_remove = []
-    # if args.multi_copy == 'False':
-    #     logging.info("Removing clusters with duplicate members")
-    #     clusters = clusters.with_columns(pl.col('member').str.split('_').apply(lambda x: x[0]).alias('name'))
-    #     # duplicate_clusters = (clusters.groupby(['representative', 'name']).count().filter(pl.col('count') > 1).select('representative').unique())
-    #     # # ok_clusters = ok_clusters - set(to_remove)
-    #     # ok_clusters = ok_clusters - set(duplicate_clusters['representative'])
-
-    #         # Calculate the total number of members per cluster and the number of duplicates
-    #     cluster_stats = (clusters.groupby(['representative', 'name']).count().with_columns(pl.when(pl.col('count') > 1).then(pl.col('count')).otherwise(0).alias('duplicates')).groupby('representative').agg([pl.col('duplicates').sum().alias('total_duplicates'),pl.col('count').sum().alias('total_members')]))
-    #     duplicate_clusters = cluster_stats.filter(pl.col('total_duplicates') > (pl.col('total_members') / 2))['representative'] 
-    #     ok_clusters = ok_clusters - set(duplicate_clusters)
-
-
-    #logging.info("After removing clusters with < 4 members, %d clusters remain", len(ok_clusters))
 
     # Make a dict of rep -> members array
     logging.info("Creating rep to members dict")
@@ -122,12 +105,6 @@ if __name__ == '__main__':
         for name, seq, qual in readfq(f):
             name_to_seq[name] = seq
 
-    # Create an output directory for singletons. in the same parent directory as the output directory
-    #singleton_dir = os.path.join(os.path.dirname(args.output_directory), 'singletons')
-    #os.makedirs(singleton_dir, exist_ok=True)
-
-
-
     logging.info("Writing out clusters")
     for rep, members in rep_to_members.items():
         num_unique_seqs = len(set([name_to_seq[member] for member in members]))
@@ -140,22 +117,9 @@ if __name__ == '__main__':
             with open(os.path.join(args.output_directory, "3.1_original_clusters", rep + '.faa'), 'w') as out:
                 for member in members:
                     out.write('>' + member + '\n' + name_to_seq[member] + '\n')
-        #if num_unique_seqs < 2:
-        #    with open(os.path.join(singleton_dir, rep + '.faa'), 'w') as out:
-        #        for member in members:
-        #            out.write('>' + member + '\n' + name_to_seq[member] + '\n')
-        #else:
-        # with open(os.path.join(args.output_directory, "3.1_original_clusters", rep + '.faa'), 'w') as out:
-        #     for member in members:
-        #         out.write('>' + member + '\n' + name_to_seq[member] + '\n')
 
     logging.info("Done the proteome")
 
-    # Run with os.scandir(directory) to get the file sizes.
-    # Order the files by size
-    # Make chunks so that the total size of the files in each chunk is less than 2MB
-    # For files that are more than 2MB, just put them in their own chunk
-    # Write the chunks to the 3.0_chunks directory
     if args.organism != 'bacteria':
         file_sizes = {}
         with os.scandir(os.path.join(args.output_directory, "3.1_original_clusters")) as entries:
@@ -184,32 +148,3 @@ if __name__ == '__main__':
                 for f in chunk_files:
                     out.write(f"{f}\n")
     logging.info("Finished!")
-
-    #     # Iterate through proteome, writing out each protein to its cluster
-    # logging.info("Reading nucleome")
-    # nucleome = args.proteome.replace('_proteomes.fasta', '_nucleomes.fasta')
-    # name_to_seq = {}
-    # with open(nucleome) as f:
-    #     for name, seq, qual in readfq(f):
-    #         name_to_seq[name] = seq
-
-    # # Create an output directory for singletons. in the same parent directory as the output directory
-    # #singleton_dir = os.path.join(os.path.dirname(args.output_directory), 'singletons')
-    # #os.makedirs(singleton_dir, exist_ok=True)
-
-    # logging.info("Writing out clusters")
-    # for rep, members in rep_to_members.items():
-    #     print(rep)
-    #     print(members)
-    #     num_unique_seqs = len(set([name_to_seq[member] for member in members]))
-    #     #if num_unique_seqs < 2:
-    #     #    with open(os.path.join(singleton_dir, rep + '.faa'), 'w') as out:
-    #     #        for member in members:
-    #     #            out.write('>' + member + '\n' + name_to_seq[member] + '\n')
-    #     #else:
-    #     with open(os.path.join(args.output_directory, rep + '_nucleotide.fna'), 'w') as out:
-    #         for member in members:
-    #             out.write('>' + member + '\n' + name_to_seq[member] + '\n')
-
-    # logging.info("Done")
-

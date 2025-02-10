@@ -13,6 +13,8 @@
     </ol>
 4. Nerdy details 
 
+![Plover diagram. Three main processes: gene prediction and homology search; gene tree prediction; and species tree generation](bin/Plover.png)
+
 ## Installation
 {SOMETHING ABOUT HAVING SNAKEMAKE XYZ ON CONDA}
 

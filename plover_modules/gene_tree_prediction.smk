@@ -57,11 +57,11 @@ rule bmge:
         '
         """
 
-rule gene_trees:
+rule gene_trees_iqtree:
     input:
         f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done',
     output:
-        touch(f'{output_directory}/done/8_gene_trees_done/'+'{chunk}.done'),
+        touch(f'{output_directory}/done/8_gene_trees_done/iqtree_'+'{chunk}.done'),
     conda:
         f"{snakemake_envs}/gene_trees.yml"
     threads: 1
@@ -83,19 +83,39 @@ rule gene_trees:
                 if [[ $(grep -c "^>" {params.output_directory}/7_alignment_trimming/{{}}.bmge) -lt 4 ]]; then
                     echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge has fewer than 4 sequences. Skipping..." &> {log}_{{}}.log
                 else
-                    if [[ '{gene_tree_type}' == 'iqtree' ]]; then
-                        if [[ '{{}}' =~ \.faa$ ]]; then
-                            iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}_{{}}.log
-                        else
-                            iqtree -st DNA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m HKY+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}_{{}}.log
-                        fi
-                    else
-                        if [[ '{{}}' =~ \.faa$ ]]; then
-                            fasttree {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}_{{}}.log
-                        else
-                            fasttree -nt {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}_{{}}.log
-                        fi
-                    fi
+                    iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}_{{}}.log
+                fi
+            fi
+        '
+        """
+
+rule gene_trees_fasttree:
+    input:
+        f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done',
+    output:
+        touch(f'{output_directory}/done/8_gene_trees_done/fasttree_'+'{chunk}.done'),
+    conda:
+        f"{snakemake_envs}/gene_trees.yml"
+    threads: 1
+    resources:
+        mem_mb = 12000,
+    log:
+        f'{output_directory}/'+'logs/8_gene_trees/{chunk}'
+    benchmark:
+        f'{output_directory}/'+'benchmarks/8_gene_trees/{chunk}.txt'
+    params:
+        output_directory = output_directory,
+    shell:
+        """
+        mkdir -p {params.output_directory}/8_gene_trees
+        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
+            if [[ ! -s {params.output_directory}/7_alignment_trimming/{{}}.bmge ]]; then
+                echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge is empty. Skipping..." &> {log}_{{}}.log
+            else
+                if [[ $(grep -c "^>" {params.output_directory}/7_alignment_trimming/{{}}.bmge) -lt 4 ]]; then
+                    echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge has fewer than 4 sequences. Skipping..." &> {log}_{{}}.log
+                else
+                    fasttree {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}_{{}}.log
                 fi
             fi
         '
