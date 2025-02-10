@@ -5,7 +5,9 @@
     <ol start="A" type="A">
         <li>What are configfiles and how do I make them</li>
         <li>What is the min-genes variable?</li>
-        <li>What is the gene_tree_type variable</li>
+        <li>What is the gene_tree_type variable?</li>
+        <li>What is the gene_prediction variable?</li>
+        <li>What is the multi_copy_genes variable?</li>
     </ol>
 3. Things have gone wrong (common issues)
     <ol start="A" type="A">
@@ -28,24 +30,24 @@ Run Plover using the command
 ```
 {path/to/plover/directory/location}/plover --config {path/to/configfile}.yaml  
 ```
-*Replace the {path/to/plover/directory/location} with the directory location of where you downloaded Plover to using the git clone command*
-
-*Replace the {path/to/configfile} with the file location of your configfile... see below*
 
 ### What are configfiles and how do I make them?
-Configfiles are the "instructions" for Snakemake, which is the tool Plover is made with. They are what makes your use of Plover different to mine, by modifying variables like "which species to use", "which tool to use to make the gene trees", and "where to save the Plover working directory (all the gene and species trees + the files in-between)".
+Configfiles are the "instructions" for Snakemake, which is the tool Plover is made with. They are what makes your use of Plover different to mine, by modifying variables like "which species to use", "which tool to use to make the gene trees", and "where to save the Plover results to".
 
 The Plover configfile uses the following variables:
+- gene_prediction
+- min_genes
+- output_directory
+- gene_tree_type
+- multi_copy_genes
+- nucleotides
 ```
-min_genes:
-output_directory: 
-gene_tree_type:
-nucleotides:
-
 *example usage:*
-
+gene_prediction: prokka/orffinder
 min_genes: 3
 output_directory: path/to/where/I/want/Plover/results
+gene_tree_type: fasttree/iqtree
+multi_copy_genes: True/False
 nucleotides:
 - path/to/flu/genome.fna
 - path/to/covid/genome.fna
@@ -55,8 +57,8 @@ nucleotides:
 
 You can make it yourself in any text editor and save as a .yaml file or edit the "draft_config.yaml" file. The key takeaways for formatting are:
 - Every variable is on a new line.
-- The variables min_genes, output_directory, and gene_tree_type are followed immediately after the colons (:)
-- nucleotides are typed after the "proteomes:" text, one new line per proteome, with a "- " at the start.
+- The variables organism_group, min_genes, output_directory, and gene_tree_type are followed immediately after the colons (:)
+- Genome files are typed after the "nucleotides:" text, one new line per genome, with a "- " at the start.
 
 ### What is the min_genes variable?
 Plover uses a min_genes variable to avoid making repetitive gene trees.
@@ -66,7 +68,7 @@ However, by design, Plover does not make every single gene tree available. Close
 
 I.E.: SpeciesA has 50 shared genes with SpeciesB, but only 10 shared genes with SpeciesC, and there are no shared genes between SpeciesB and Species C.
 
-From a biological perspective, the majority of the 50 genes shared by Species A and SpeciesB will tell the same story about how those species are related. To reduce the runtime, Plover only selects a few of these genes by selecting the genes that cover the most species-pairs. The min_genes variable is the bare minimum number of shared genes between two species to include in the gene tree making process. 
+From a biological perspective, the majority of the 50 genes shared by Species A and SpeciesB will tell the same story about how those species are related. To reduce the runtime, Plover only selects a few of these genes by selecting the genes that cover the most pairs of species. The min_genes variable is the bare minimum number of shared genes between two species to include in the gene tree making process. 
 
 As a general rule, more genes are better, as you get more information, but at the cost of runtime and resources. If you would like to include all genes, just set the min_genes to a ridiculously high number (e.g.: 1,000,000). This is because Plover will just include all the genes available if it won't otherwise meet the min_genes.
 
@@ -82,6 +84,16 @@ Plover includes two options for making gene trees: IQ-Tree, or FastTree.
 For accuracy, IQ-Tree is recommended (gene_tree_type: iqtree).
 
 For speed, especially if working with large datasets (>2000 species with conserved genes), FastTree is recommended (gene_tree_type: fasttree).
+
+### What is the gene_prediction variable?
+Plover has two options for predicting genes from the genome sequences: Prokka and ORF-finder. 
+
+In most cases, Prokka works well enough to predict genes. From internal testing, ORF-finder is better when working with RNA viruses, or any virus you know that transcribes very few polyproteins, which are then cleaved into different smaller proteins afterwards. Prokka tends to just predict the polyprotein, which can be difficult to compare and detect homology with other viruses, whereas ORF-finder has been found to detect many more, small, sequences to compare against.
+
+### What is the multi_copy_genes variable?
+Plover has the option to exclude multi-copy genes (multiple genes from the same family appearing in the same species' genome).
+
+Generally, excluding multi-copy genes aren't that helpful at improving the final species tree, and for viruses, just really limits what genes you have available to use.
 
 ## Things have gone wrong (common issues)?
 ### LockException
