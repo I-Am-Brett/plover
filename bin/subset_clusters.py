@@ -267,7 +267,6 @@ def get_genes(og_matrix, species, min_covers, gene_list):
 def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_directory, output_directory):
     logging.info(f"Creating the chosen gene nucleome + proteome lists")
     final_gene_proteomes = [os.path.join(output_directory, "3_all_shared_genes_seqs/refined_clusters", f"{gene}.faa") for gene in genes_to_use_final]
-    final_gene_nucleomes = [os.path.join(output_directory, "3_all_shared_genes_seqs/refined_clusters", f"{gene}_nucleotide.fna") for gene in genes_to_use_final]
 
     logging.info(f"Saving the final gene list")
     final_genes_list = os.path.join(reduce_output_directory, "orthology_clusters_subset")
@@ -339,6 +338,7 @@ if __name__ == '__main__':
 
     logging.info(f"Starting set cover problem with {args.min_covers} minimum covers")
     genes_to_use_final = get_genes(og_matrix, species, args.min_covers, genes)
+    genes_to_use_final = list(set(genes_to_use_final))
     genes_to_use_final.sort()
 
     # Create the output directory if it doesn't exist

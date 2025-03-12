@@ -130,7 +130,7 @@ rule reformat_hmmsearch:
         output_directory = output_directory
     shell:
         """
-        pypy /home/n10461116/git/plover/testing/test_conversion.py --input {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch.txt --output {params.output_directory}/3_all_shared_genes_seqs/3.6_search_file.csv
+        pypy /home/n10461116/git/plover/testing/test_conversion.py --input {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch.txt --output {params.output_directory}/3_all_shared_genes_seqs/3.6_search_file.csv --orthology {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv
         """
 
 rule explode_new_clusters:

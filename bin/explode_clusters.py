@@ -108,43 +108,36 @@ if __name__ == '__main__':
     logging.info("Writing out clusters")
     for rep, members in rep_to_members.items():
         num_unique_seqs = len(set([name_to_seq[member] for member in members]))
-        if args.organism == 'bacteria': 
-            if num_unique_seqs > 3:
-                with open(os.path.join(args.output_directory, rep + '.faa'), 'w') as out:
-                    for member in members:
-                        out.write('>' + member + '\n' + name_to_seq[member] + '\n')
-        else:
-            with open(os.path.join(args.output_directory, "3.1_original_clusters", rep + '.faa'), 'w') as out:
-                for member in members:
-                    out.write('>' + member + '\n' + name_to_seq[member] + '\n')
+        with open(os.path.join(args.output_directory, "3.1_original_clusters", str(rep) + '.faa'), 'w') as out:
+            for member in members:
+                out.write('>' + member + '\n' + name_to_seq[member] + '\n')
 
     logging.info("Done the proteome")
 
-    if args.organism != 'bacteria':
-        file_sizes = {}
-        with os.scandir(os.path.join(args.output_directory, "3.1_original_clusters")) as entries:
-            for entry in entries:
-                file_sizes[entry.name] = entry.stat().st_size
-        sorted_files = sorted(file_sizes.items(), key=lambda x: x[1])
-        # print the first 10 files
-        for file, size in sorted_files[:10]:
-            logging.info(f"{file} {size}")
-        total_size = 0
-        chunk_num = 0
-        chunk_files = []
-        for file, size in sorted_files:
-            if total_size + size > 5e5:
-                with open(os.path.join(args.output_directory, "3.0_chunks", f"{chunk_num}"), 'w') as out:
-                    for f in chunk_files:
-                        out.write(f"{f}\n")
-                total_size = 0
-                chunk_files = []
-                chunk_num += 1
-            total_size += size
-            file_without_extension = file.split('.')[0]
-            chunk_files.append(file_without_extension)
-        if chunk_files:
+    file_sizes = {}
+    with os.scandir(os.path.join(args.output_directory, "3.1_original_clusters")) as entries:
+        for entry in entries:
+            file_sizes[entry.name] = entry.stat().st_size
+    sorted_files = sorted(file_sizes.items(), key=lambda x: x[1])
+    # print the first 10 files
+    for file, size in sorted_files[:10]:
+        logging.info(f"{file} {size}")
+    total_size = 0
+    chunk_num = 0
+    chunk_files = []
+    for file, size in sorted_files:
+        if total_size + size > 5e5:
             with open(os.path.join(args.output_directory, "3.0_chunks", f"{chunk_num}"), 'w') as out:
                 for f in chunk_files:
                     out.write(f"{f}\n")
+            total_size = 0
+            chunk_files = []
+            chunk_num += 1
+        total_size += size
+        file_without_extension = file.split('.')[0]
+        chunk_files.append(file_without_extension)
+    if chunk_files:
+        with open(os.path.join(args.output_directory, "3.0_chunks", f"{chunk_num}"), 'w') as out:
+            for f in chunk_files:
+                out.write(f"{f}\n")
     logging.info("Finished!")

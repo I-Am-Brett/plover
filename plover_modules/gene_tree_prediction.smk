@@ -115,7 +115,7 @@ rule gene_trees_fasttree:
                 if [[ $(grep -c "^>" {params.output_directory}/7_alignment_trimming/{{}}.bmge) -lt 4 ]]; then
                     echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge has fewer than 4 sequences. Skipping..." &> {log}_{{}}.log
                 else
-                    fasttree {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}_{{}}.log
+                    fasttree {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}_{{}}.log 
                 fi
             fi
         '
@@ -127,9 +127,20 @@ rule gene_trees_done:
     output:
         touch(f'{output_directory}/done/8_all_gene_trees_done.done')
 
+rule refine_gene_tree_folder:
+    input:
+        f'{output_directory}/done/8_all_gene_trees_done.done'
+    output:
+        touch(f'{output_directory}/done/8_gene_trees_refined.done')
+    shell:
+        """
+        tar --exclude='*.contree' --exclude='gene_tree_support.tar.gz' -czvf {output_directory}/8_gene_trees/gene_tree_support.tar.gz {output_directory}/8_gene_trees
+        """
+#        find {output_directory}/8_gene_trees -type f -not -name '*.contree' -not -name 'gene_tree_support.tar.gz' -delete    
+
 rule validate_gene_trees:
     input:
-        f'{output_directory}/done/8_all_gene_trees_done.done',
+        f'{output_directory}/done/8_gene_trees_refined.done',
     output:
         touch(f'{output_directory}/done/8.5_gene_trees_validated.done')
     conda:

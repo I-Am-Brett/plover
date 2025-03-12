@@ -57,36 +57,12 @@ if __name__ == '__main__':
     parser.add_argument('--cleanup', type=bool, help='Whether to delete the intermediate files.')
     args = parser.parse_args()
 
-    hhsearch_folder = os.path.join(args.working_directory, "3_all_shared_genes_seqs/3.5_hhsearch")
-    chunk_folder = os.path.join(args.working_directory, "3_all_shared_genes_seqs/3.0_chunks")
-    original_cluster_folder = os.path.join(args.working_directory, "3_all_shared_genes_seqs/3.1_original_clusters")
-    aligned_cluster_folder = os.path.join(args.working_directory, "3_all_shared_genes_seqs/3.2_aligned_clusters")
-    hhmakes_folder = os.path.join(args.working_directory, "3_all_shared_genes_seqs/3.3_hhmakes")
-    hh_db_folder = os.path.join(args.working_directory, "3_all_shared_genes_seqs/3.4_ffindex")
-
     orthology_file = os.path.join(args.working_directory, "2_shared_genes_detection/orthology_cluster.tsv")
     proteome_file = os.path.join(args.working_directory, "1_proteomes.fasta")
-
-    temp_concat_file = os.path.join(args.working_directory, "3_all_shared_genes_seqs/tmp_bulk_hhsearch.tsv")
 
     output_hhsearches = os.path.join(args.working_directory, "3_all_shared_genes_seqs/all_hhsearches.tsv")
     output_clusters_file = os.path.join(args.working_directory, "3_all_shared_genes_seqs/refined_clusters_file.tsv")
     output_clusters_folder = os.path.join(args.working_directory, "3_all_shared_genes_seqs/refined_clusters")
-
-    # Step One: concatenate all hhr files in the input directory to a single .csv file
-    # Step Two: Filter the concatenated file to only include hits with an e-value < 1e-10
-    all_files = os.listdir(hhsearch_folder)
-    hhr_files = [file for file in tqdm(all_files) if file.endswith('.hhr')]
-
-    with open(os.path.join(output_hhsearches), "w") as outfile:
-        # Write the header
-        outfile.write("query\ttarget\n")
-        #for file in tqdm(hhr_files, desc="Concatenating and filtering hhr files"):
-        for i in tqdm(hhr_files, desc="Concatenating and filtering hhr files"):
-            with open(os.path.join(hhsearch_folder, i), "r") as f:
-                for line in f:
-                    outfile.write(line)
-    print("Concatenated and filtered hhr files")
 
     # Step Three: Create a graph and cluster
     blast_df = pd.read_csv(output_hhsearches, sep='\t')
