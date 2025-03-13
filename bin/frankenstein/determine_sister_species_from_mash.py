@@ -36,6 +36,17 @@ if __name__ == '__main__':
             nucleotides.append(genome_id)
 
     print("Reading in the MASH distance table...")
+    # Check if the MASH distance table file is empty
+    if os.stat(args.mash).st_size == 0:
+        # Add all genomes to their own cluster's
+        with open(args.output, 'w') as f:
+            f.write('Cluster,Genome\n')
+            for i, genome in enumerate(nucleotides):
+                genome_basename = os.path.splitext(os.path.basename(genome))[0]
+                f.write(f'{i},{genome_basename}\n')
+        print(f"Clusters written to {args.output}")
+        exit()
+
     # Read in the MASH distance table, there are no headers
     mash = pd.read_csv(args.mash, sep='\t', header=None)
     

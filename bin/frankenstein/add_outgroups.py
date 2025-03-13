@@ -1,3 +1,10 @@
+#!/usr/bin/env python3
+__author__ = "Brett Babec"
+__license__ = "GPL3"
+__maintainer__ = "Brett Babec"
+__email__ = "brettbabec@gmail.com"
+__status__ = "Development"
+
 import argparse
 import os
 import pandas as pd
@@ -58,12 +65,19 @@ if __name__ == '__main__':
 
     # Export updated clusters file and a dedicated outgroups file
     with open(os.path.join(args.output_clusters), 'w') as f:
+        f.write("Cluster,Genome\n")
         for cluster in clusters_to_add_outgroups:
             outgroup = outgroups[cluster]
             cluster_dict[cluster].append(outgroup)
             for genome in cluster_dict[cluster]:
                 f.write(f"{cluster},{genome}\n")
+        # Add clusters with two or less genomes. For the cluster ID, we will make them all equal "singleton"
+        for cluster, genomes in cluster_dict.items():
+            if len(genomes) <= 2:
+                for genome in genomes:
+                    f.write(f"singleton,{genome}\n")
     with open(os.path.join(args.output_outgroups), 'w') as f:
+        f.write("Cluster,Outgroup\n")
         for cluster, outgroup in outgroups.items():
             f.write(f"{cluster},{outgroup}\n")
         
