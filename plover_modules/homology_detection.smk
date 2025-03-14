@@ -1,3 +1,5 @@
+evaluate_hmmsearch_chunking_requirement_py = f'{snakemake_dir}/homology_detection/evaluate_hmmsearch_chunking_requirement.py'
+
 rule orthology_cluster:
     input:
         f'{output_directory}/1_proteomes.fasta'
@@ -105,19 +107,45 @@ rule consensus:
         hmmemit -c {params.output_directory}/3_all_shared_genes_seqs/3.4_concatenated_hmms.txt > {params.output_directory}/3_all_shared_genes_seqs/3.5_consensus.txt
         """
 
-rule hmmsearch:
+checkpoint evaluate_whether_hmmsearch_chunking_required:
     input:
         f"{output_directory}/done/3_all_shared_genes_seqs/3.5_consensus.done"
     output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch.done")
+        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.5b_hmmsearch_chunking.done"),
+        output_folder = directory(f"{output_directory}/3_all_shared_genes_seqs/3.5b_hmmsearch_chunks/"),
+    conda:
+        "pypy"
+    resources:
+        mem_mb = 500000
+    shell:
+        """
+        mkdir -p {output.output_folder} && pypy {evaluate_hmmsearch_chunking_requirement_py} --consensus {params.output_directory}/3_all_shared_genes_seqs/3.5_consensus.txt --output {output.output_folder}
+        """
+
+def detect_hmmsearch_chunking(wildcards):
+    checkpoint_output = checkpoints.evaluate_whether_hmmsearch_chunking_required.get(**wildcards).output[1]
+    hmmsearch_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch_/" + "{hmmsearch_chunk}.done", hmmsearch_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmmsearch_chunk}.fasta")).hmmsearch_chunk)
+    return [cluster_chunk for cluster_chunk in cluster_chunks]
+
+rule hmmsearch:
+    input:
+        f"{output_directory}/done/3_all_shared_genes_seqs/3.5b_hmmsearch_chunking.done"
+    output:
+        done = touch(f'{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch/'+'{hmmsearch_chunk}.done')
     conda:
         "bretthmmer"
     params:
         output_directory = output_directory
     shell:
         """
-        hmmsearch --tblout {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch.txt -E 0.0000000001 {params.output_directory}/3_all_shared_genes_seqs/3.4_concatenated_hmms.txt {params.output_directory}/3_all_shared_genes_seqs/3.5_consensus.txt
+        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch -p && hmmsearch --tblout {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch/{hmmsearch_chunk}.txt -E 0.0000000001 {params.output_directory}/3_all_shared_genes_seqs/3.4_concatenated_hmms.txt {output_directory}/3_all_shared_genes_seqs/3.5b_hmmsearch_chunks/{hmmsearch_chunk}.fasta
         """
+
+rule finish_hmmsearch:
+    input:
+        detect_hmmsearch_chunking
+    output:
+        touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch.done")
 
 rule reformat_hmmsearch:
     input:
