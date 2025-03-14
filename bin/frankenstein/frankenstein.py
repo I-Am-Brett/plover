@@ -58,7 +58,7 @@ for clade in tqdm(master_tree.get_terminals(), desc = "Arbitrarily grafting spec
     for cluster, genomes in clusters_with_only_2_species.items():
         if clade.name == f'Cluster{cluster}':
             genome1, genome2 = genomes
-            clade.clades = [Clade(name=genome1.name), genome2(name=other_genome)]
+            clade.clades = [Clade(name=genome1), Clade(name=genome2)]
             break
 
 # Write the final tree

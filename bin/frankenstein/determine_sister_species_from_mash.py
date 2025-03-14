@@ -13,7 +13,6 @@ from collections import defaultdict
 import scipy.cluster.hierarchy as sch
 import scipy.spatial.distance as ssd
 from tqdm import tqdm
-import networkx as nx
 import re
 
 if __name__ == '__main__':
@@ -31,8 +30,8 @@ if __name__ == '__main__':
         for line in tqdm(f, desc='Reading genomes list', total=sum(1 for line in open(args.genomes))):
             file_path = line.strip()
             genome_id = os.path.basename(file_path)
-            genome_id = os.path.splitext(genome_id)[0]
-            genome_id = re.sub(r'\W+', '', genome_id)
+            genome_id = genome_id.split('.')[0]
+            genome_id = re.sub(r'\W|_', '', genome_id)
             nucleotides.append(genome_id)
 
     print("Reading in the MASH distance table...")
@@ -55,15 +54,15 @@ if __name__ == '__main__':
     mash = mash.drop(columns=[3, 4])
 
     # Remove rows where seq1 == seq2 and/or distance > threshold
-    mash = mash[(mash[0] != mash[1]) & (mash[2] <= args.threshold)]
-
+    mash = mash[(mash[0] != mash[1]) & (mash[2] >= args.threshold)]
     # Change columns 1 and 2 from file paths to genome IDs (basename without special characters + without extension)
     mash.loc[:, 0] = mash[0].apply(lambda x: os.path.basename(x))
     mash.loc[:, 1] = mash[1].apply(lambda x: os.path.basename(x))
-    mash.loc[:, 0] = mash[0].apply(lambda x: os.path.splitext(x)[0])
-    mash.loc[:, 1] = mash[1].apply(lambda x: os.path.splitext(x)[0])
-    mash.loc[:, 0] = mash[0].apply(lambda x: re.sub(r'\W+', '', x))
-    mash.loc[:, 1] = mash[1].apply(lambda x: re.sub(r'\W+', '', x))
+    mash.loc[:, 0] = mash[0].apply(lambda x: x.split('.')[0])
+    mash.loc[:, 1] = mash[1].apply(lambda x: x.split('.')[0])
+    mash.loc[:, 0] = mash[0].apply(lambda x: re.sub(r'\W|_', '', x))
+    mash.loc[:, 1] = mash[1].apply(lambda x: re.sub(r'\W|_', '', x))
+
 
     # Perform clustering on the MASH distance table.
     # Importantly, some of the nucleotides may not be in the MASH distance table, but we still want to assign them to their own cluster.
@@ -85,6 +84,9 @@ if __name__ == '__main__':
             i, j = genome_index[g1], genome_index[g2]
             dist_matrix[i, j] = dist
             dist_matrix[j, i] = dist  # Ensure symmetry
+    
+    # Convert from ANI (out of 100, higher is more similar) to distance (0 is identical, higher is more different)
+    dist_matrix = 1 - (dist_matrix / 100)
 
     # Replace NaNs with a large distance (effectively treating them as unlinked)
     np.fill_diagonal(dist_matrix, 0)  # Self-distances are 0
@@ -95,10 +97,29 @@ if __name__ == '__main__':
     condensed_dist_matrix = ssd.squareform(dist_matrix)
 
     # Perform hierarchical clustering using single-linkage to maximize connectivity
-    linkage_matrix = sch.linkage(condensed_dist_matrix, method='single')
+    linkage_matrix = sch.linkage(condensed_dist_matrix, method='ward')
+
+    # Save the linkage matrix as a newick tree
+    def linkage_to_newick(linkage_matrix, labels):
+        def build_newick(node, newick, parent_dist, leaf_names):
+            if node.is_leaf():
+                return "%s:%.6f%s" % (leaf_names[node.id], parent_dist - node.dist, newick)
+            else:
+                left_newick = build_newick(node.left, "", node.dist, leaf_names)
+                right_newick = build_newick(node.right, "", node.dist, leaf_names)
+                return "(%s,%s):%.6f%s" % (left_newick, right_newick, parent_dist - node.dist, newick)
+
+        tree = sch.to_tree(linkage_matrix, rd=False)
+        newick_str = build_newick(tree, ";", tree.dist, labels)
+        return newick_str
+
+    # Convert and save as Newick file
+    newick_tree = linkage_to_newick(linkage_matrix, genome_list)  # genome_list = your original labels
+    with open("/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Bacilli_confirmation/frankenstein/sister_species/cluster_tree.newick", "w") as f:
+        f.write(newick_tree)
 
     # Extract flat clusters based on the MASH distance threshold
-    cluster_labels = sch.fcluster(linkage_matrix, t=args.threshold, criterion='distance')
+    cluster_labels = sch.fcluster(linkage_matrix, t = 1, criterion='distance')
 
     # Organize species into clusters
     clusters = defaultdict(set)

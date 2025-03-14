@@ -36,7 +36,7 @@ if __name__ == '__main__':
     
     # Deal with the "singletons" (clusters with two or fewer genomes) at the end. The cluster ID is "singleton"
     singletons = clusters[clusters['Cluster'] == 'singleton']
-    without_singletons = [cluster for cluster in cluster_dict.keys() if cluster != 'singleton']
+    without_singletons = [cluster for cluster in cluster_dict.keys() if cluster != 'singleton' and len(cluster_dict[cluster]) > 2]
 
     # Loop through each cluster and identify what species are present using the clusters dict.
     # Determine which gene trees have 4 or more species in that cluster using the matrix.

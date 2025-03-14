@@ -29,6 +29,18 @@ if __name__ == '__main__':
     cluster_dict = defaultdict(list)
     for _, rows in clusters.iterrows():
         cluster_dict[rows['Cluster']].append(rows['Genome'])
+
+    # If there is 3 or fewer clusters total, then we just need to make them all singletons and make an empty outgroups file (with the header "Cluster,Outgroup")
+    if len(cluster_dict.keys()) <= 3:
+        with open(os.path.join(args.output_clusters), 'w') as f:
+            f.write("Cluster,Genome\n")
+            for cluster, genomes in cluster_dict.items():
+                for genome in genomes:
+                    f.write(f"singleton,{genome}\n")
+        with open(os.path.join(args.output_outgroups), 'w') as f:
+            f.write("Cluster,Outgroup\n")
+        exit()
+            
     
     # Create a counter of the number of genomes in each cluster
     cluster_counter = Counter(clusters['Cluster'])
@@ -73,9 +85,11 @@ if __name__ == '__main__':
                 f.write(f"{cluster},{genome}\n")
         # Add clusters with two or less genomes. For the cluster ID, we will make them all equal "singleton"
         for cluster, genomes in cluster_dict.items():
-            if len(genomes) <= 2:
+            if len(genomes) == 2:
                 for genome in genomes:
-                    f.write(f"singleton,{genome}\n")
+                    f.write(f"{cluster},{genome}\n")
+            if len(genomes) == 1:
+                f.write(f"singleton,{genomes[0]}\n")
     with open(os.path.join(args.output_outgroups), 'w') as f:
         f.write("Cluster,Outgroup\n")
         for cluster, outgroup in outgroups.items():

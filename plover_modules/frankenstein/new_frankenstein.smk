@@ -8,7 +8,7 @@ get_sister_species_py = '/home/n10461116/git/plover/bin/frankenstein/determine_s
 add_outgroups_py = '/home/n10461116/git/plover/bin/frankenstein/add_outgroups.py'
 prepare_gene_trees_py = '/home/n10461116/git/plover/bin/frankenstein/copy_and_prune_gene_trees.py'
 frankenstein_py = '/home/n10461116/git/plover/bin/frankenstein/frankenstein.py'
-output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Viruses/Confirmation_Reruns/Outputs/hmm/new_1500_Riboviria')
+output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Bacilli_confirmation')
 
 rule all:
     input:
@@ -44,14 +44,14 @@ rule run_mash:
         mash_output=f'{output_directory}/frankenstein/mash/mash_'+'{disjoint_set}.tsv',
         mash_done = touch(f'{output_directory}/done/frankenstein/mash/mash_'+'{disjoint_set}.done'),
     conda:
-        "brettmash"
+        "fastani"
     resources:
         runtime = "1d",
         mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
     threads: 10
     shell:
         """
-        mkdir -p {output_directory}/frankenstein/mash && mash triangle -l {input.genome_list} -p {threads} -E -v 0.1 > {output.mash_output}
+        mkdir -p {output_directory}/frankenstein/mash && fastANI --rl {input.genome_list} --ql {input.genome_list} -t {threads} --output {output.mash_output}
         """
 
 rule cluster_sister_species:
@@ -70,7 +70,7 @@ rule cluster_sister_species:
         sister_species=directory(f'{output_directory}/frankenstein/sister_species/sister_species_'+'{disjoint_set}.csv'),
     shell:
         """
-        mkdir -p {output_directory}/frankenstein/sister_species && pypy {get_sister_species_py} --mash {input.mash_output} --output {params.sister_species} --genomes {params.genomes} --threshold 0.25
+        mkdir -p {output_directory}/frankenstein/sister_species && pypy {get_sister_species_py} --mash {input.mash_output} --output {params.sister_species} --genomes {params.genomes} --threshold 60
         """
 
 rule add_outgroups:

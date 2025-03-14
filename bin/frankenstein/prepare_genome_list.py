@@ -34,8 +34,8 @@ if __name__ == '__main__':
         for line in tqdm(f, desc='Reading nucleotide list', total=sum(1 for line in open(args.nucleotide_list))):
             file_path = line.strip()
             genome_id = os.path.basename(file_path)
-            genome_id = os.path.splitext(genome_id)[0]
-            genome_id = re.sub(r'\W+', '', genome_id)
+            genome_id = genome_id.split('.')[0]
+            genome_id = re.sub(r'\W|_', '', genome_id)
             nucleotides[genome_id] = file_path
 
     #Read in the gene presence/absence matrix
@@ -49,19 +49,6 @@ if __name__ == '__main__':
 
     # Remove any columns that are all 0s
     matrix = matrix.loc[:, (matrix != 0).any(axis=0)]
-
-    #Identify disjoint sets of genomes (genomes that share no gene families with genomes outside the set using single-linkage clustering)
-    #This is done by creating a graph where the nodes are genomes and the edges are the number of gene families shared between the genomes
-    #The graph is then clustered using single-linkage clustering
-    #The disjoint sets are the connected components of the graph
-    G = nx.Graph()
-    for genome in tqdm(matrix.columns, desc='Creating graph nodes', total=len(matrix.columns)):
-        G.add_node(genome)
-    for i in tqdm(range(len(matrix.columns)), desc='Creating graph edges', total=len(matrix.columns)):
-        for j in range(i+1, len(matrix.columns)):
-            shared_genes = sum(matrix[matrix.columns[i]] & matrix[matrix.columns[j]])
-            if shared_genes > 0:
-                G.add_edge(matrix.columns[i], matrix.columns[j], weight=shared_genes)
     
     #Use scipy single-linkage clustering
     binary_matrix = matrix.to_numpy().T  # Transpose: genomes as rows
