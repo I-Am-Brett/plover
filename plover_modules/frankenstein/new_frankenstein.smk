@@ -37,7 +37,7 @@ def detect_disjoint_sets(wildcards):
     disjoint_sets = expand(f'{output_directory}/done/frankenstein/'+'frankenstein_{disjoint_set}.done', disjoint_set = glob_wildcards(os.path.join(checkpoint_output, "set_{disjoint_set}.txt")).disjoint_set)
     return [disjoint_set for disjoint_set in disjoint_sets]
 
-rule run_mash:
+rule run_fastani:
     input:
         genome_list=f'{output_directory}/frankenstein/genome_lists/set_'+'{disjoint_set}.txt',
     output:
@@ -48,11 +48,28 @@ rule run_mash:
     resources:
         runtime = "1d",
         mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
-    threads: 10
+    threads: 20
     shell:
         """
         mkdir -p {output_directory}/frankenstein/mash && fastANI --rl {input.genome_list} --ql {input.genome_list} -t {threads} --output {output.mash_output}
         """
+
+# rule run_mash:
+#     input:
+#         genome_list=f'{output_directory}/frankenstein/genome_lists/set_'+'{disjoint_set}.txt',
+#     output:
+#         mash_output=f'{output_directory}/frankenstein/mash/mash_'+'{disjoint_set}.tsv',
+#         mash_done = touch(f'{output_directory}/done/frankenstein/mash/mash_'+'{disjoint_set}.done'),
+#     conda:
+#         "brettmash"
+#     resources:
+#         runtime = "1d",
+#         mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
+#     threads: 16
+#     shell:
+#         """
+#         mkdir -p {output_directory}/frankenstein/mash && mash triangle -l {input.genome_list} -p {threads} -E > {output.mash_output} 
+#         """
 
 rule cluster_sister_species:
     input:
@@ -70,7 +87,7 @@ rule cluster_sister_species:
         sister_species=directory(f'{output_directory}/frankenstein/sister_species/sister_species_'+'{disjoint_set}.csv'),
     shell:
         """
-        mkdir -p {output_directory}/frankenstein/sister_species && pypy {get_sister_species_py} --mash {input.mash_output} --output {params.sister_species} --genomes {params.genomes} --threshold 60
+        mkdir -p {output_directory}/frankenstein/sister_species && pypy {get_sister_species_py} --mash {input.mash_output} --output {params.sister_species} --genomes {params.genomes} --threshold 0.25
         """
 
 rule add_outgroups:

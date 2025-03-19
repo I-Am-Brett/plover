@@ -22,7 +22,7 @@ clusters = pd.read_csv(args.clusters)
 # Create a counter of genomes in each cluster
 cluster_dict = defaultdict(list)
 for _, rows in clusters.iterrows():
-    cluster_dict[rows['Cluster']].append(rows['Genome'])
+    cluster_dict[str(rows['Cluster'])].append(rows['Genome'])
 
 # If there is only one cluster, then the master tree is automatically the species tree
 if len(cluster_dict.keys()) == 1:

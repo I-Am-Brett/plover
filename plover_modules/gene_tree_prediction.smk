@@ -1,3 +1,5 @@
+validate_gene_trees = f'{snakemake_dir}/gene_tree_prediction/validate_trees.r'
+
 def detect_groups(wildcards):
     checkpoint_output = checkpoints.create_chunks.get(**wildcards).output[0]
     if gene_tree_type == 'iqtree':
@@ -134,7 +136,8 @@ rule refine_gene_tree_folder:
         touch(f'{output_directory}/done/8_gene_trees_refined.done')
     shell:
         """
-        tar --exclude='*.contree' --exclude='gene_tree_support.tar.gz' -czvf {output_directory}/8_gene_trees/gene_tree_support.tar.gz {output_directory}/8_gene_trees
+        tar --exclude='*.contree' --exclude='gene_tree_support.tar.gz' -czvf {output_directory}/8_gene_trees/gene_tree_support.tar.gz {output_directory}/8_gene_trees && \
+        find {output_directory}/8_gene_trees -type f -not -name '*.contree' -not -name 'gene_tree_support.tar.gz' -delete
         """
 #        find {output_directory}/8_gene_trees -type f -not -name '*.contree' -not -name 'gene_tree_support.tar.gz' -delete    
 

@@ -1,3 +1,6 @@
+generate_speciesrax_families = f'{snakemake_dir}/speciesrax/generate_speciesrax_families.py'
+monophyletic_tester = f'{snakemake_dir}/speciesrax/monophyletic_tester.py'
+
 rule generate_speciesrax_families:
     input:
         f'{output_directory}/done/8.5_gene_trees_validated.done'

@@ -1,4 +1,6 @@
 evaluate_hmmsearch_chunking_requirement_py = f'{snakemake_dir}/homology_detection/evaluate_hmmsearch_chunking_requirement.py'
+explode_clusters = f'{snakemake_dir}/homology_detection/explode_clusters.py'
+explode_new_clusters = f'{snakemake_dir}/homology_detection/explode_new_clusters.py'
 
 rule orthology_cluster:
     input:
@@ -90,7 +92,7 @@ rule concatenate_hmms:
         output_directory = output_directory
     shell:
         """
-        find {params.output_directory}/3_all_shared_genes_seqs/3.3_hmmbuild/ -name "*.hmm" -print0 | sort -z | xargs -0 cat > {params.output_directory}/3_all_shared_genes_seqs/3.4_concatenated_hmms.txt
+        find {params.output_directory}/3_all_shared_genes_seqs/3.3_hmmbuild/ -name "*.hmm" -print0 | xargs -0 cat >> {params.output_directory}/3_all_shared_genes_seqs/3.4_concatenated_hmms.txt
         """
 
 rule consensus:
@@ -116,7 +118,9 @@ checkpoint evaluate_whether_hmmsearch_chunking_required:
     conda:
         "pypy"
     resources:
-        mem_mb = 500000
+        mem_mb = 500000,
+    params:
+        output_directory = output_directory
     shell:
         """
         mkdir -p {output.output_folder} && pypy {evaluate_hmmsearch_chunking_requirement_py} --consensus {params.output_directory}/3_all_shared_genes_seqs/3.5_consensus.txt --output {output.output_folder}
@@ -124,21 +128,23 @@ checkpoint evaluate_whether_hmmsearch_chunking_required:
 
 def detect_hmmsearch_chunking(wildcards):
     checkpoint_output = checkpoints.evaluate_whether_hmmsearch_chunking_required.get(**wildcards).output[1]
-    hmmsearch_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch_/" + "{hmmsearch_chunk}.done", hmmsearch_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmmsearch_chunk}.fasta")).hmmsearch_chunk)
-    return [cluster_chunk for cluster_chunk in cluster_chunks]
+    hmmsearch_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch/" + "{hmmsearch_chunk}.done", hmmsearch_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmmsearch_chunk}.fasta")).hmmsearch_chunk)
+    return [hmmsearch_chunk for hmmsearch_chunk in hmmsearch_chunks]
 
 rule hmmsearch:
     input:
         f"{output_directory}/done/3_all_shared_genes_seqs/3.5b_hmmsearch_chunking.done"
     output:
-        done = touch(f'{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch/'+'{hmmsearch_chunk}.done')
+        done = touch(f'{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch/'+'{hmmsearch_chunk}.done'),
+        tbl_output = f'{output_directory}/3_all_shared_genes_seqs/3.5_hhsearch/'+'{hmmsearch_chunk}.txt',
     conda:
         "bretthmmer"
     params:
-        output_directory = output_directory
+        output_directory = output_directory,
+        consensus_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.5b_hmmsearch_chunks/"+"{hmmsearch_chunk}.fasta",
     shell:
         """
-        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch -p && hmmsearch --tblout {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch/{hmmsearch_chunk}.txt -E 0.0000000001 {params.output_directory}/3_all_shared_genes_seqs/3.4_concatenated_hmms.txt {output_directory}/3_all_shared_genes_seqs/3.5b_hmmsearch_chunks/{hmmsearch_chunk}.fasta
+        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch -p && hmmsearch --tblout {output.tbl_output} -E 0.0000000001 {params.output_directory}/3_all_shared_genes_seqs/3.4_concatenated_hmms.txt {params.consensus_chunk}
         """
 
 rule finish_hmmsearch:
@@ -147,23 +153,44 @@ rule finish_hmmsearch:
     output:
         touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch.done")
 
+rule combine_hmmsearch:
+    input:
+        f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch.done"
+    output:
+        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.6_all_hhsearch.done"),
+        combined_file = f"{output_directory}/3_all_shared_genes_seqs/3.6_all_hhsearch.txt",
+    conda:
+        "pypy"
+    params:
+        output_directory = output_directory,
+        hmmsearch_folder = f"{output_directory}/3_all_shared_genes_seqs/3.5_hhsearch",
+    shell:
+        """
+        #Combine and add line breaks between files linux code
+        find {params.hmmsearch_folder} -type f -print0 -name "*.txt" | xargs -0 cat >> {output.combined_file}
+        #Code to remove lines that start with #, and remove empty lines
+        sed -i '/^#/d' {output.combined_file}
+        sed -i '/^$/d' {output.combined_file}
+        """
+
 rule reformat_hmmsearch:
     input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.5_hhsearch.done" 
+        combined_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.6_all_hhsearch.done",
+        combined_file = f"{output_directory}/3_all_shared_genes_seqs/3.6_all_hhsearch.txt",
     output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.6_reformatted_hhsearch.done")
+        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.7_reformatted_hhsearch.done")
     conda:
         "pypy"
     params:
         output_directory = output_directory
     shell:
         """
-        pypy /home/n10461116/git/plover/testing/test_conversion.py --input {params.output_directory}/3_all_shared_genes_seqs/3.5_hhsearch.txt --output {params.output_directory}/3_all_shared_genes_seqs/3.6_search_file.csv --orthology {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv
+        pypy /home/n10461116/git/plover/testing/test_conversion.py --input {input.combined_file} --output {params.output_directory}/3_all_shared_genes_seqs/3.7_search_file.csv --orthology {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv
         """
 
 rule explode_new_clusters:
     input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.6_reformatted_hhsearch.done"
+        f"{output_directory}/done/3_all_shared_genes_seqs/3.7_reformatted_hhsearch.done"
     output:
         concat_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.7_explode_new_clusters.done"),
     conda:

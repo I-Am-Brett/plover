@@ -1,3 +1,9 @@
+create_orf_chunks = f'{snakemake_dir}/predict_genes/create_orf_chunks.py'
+orfFinder = f'{snakemake_dir}/predict_genes/ORFfinder'
+rename_proteomes = f'{snakemake_dir}/predict_genes/rename_proteomes.py'
+filter_orfs_py = f'{snakemake_dir}/predict_genes/overlapping_orfs.py'
+
+
 checkpoint make_orf_chunks:
     input:
         nucleotides
@@ -40,8 +46,8 @@ rule make_orfs_orffinder:
         orfs_folder = directory(f'{output_directory}/0_orfs'),
     shell:
         """
-        export LD_LIBRARY_PATH=$HOME/local/lib:$LD_LIBRARY_PATH 
-        export PATH=$HOME/local/bin:$PATH
+        export LD_LIBRARY_PATH=$HOME/local/lib:${{LD_LIBRARY_PATH:-}}
+        export PATH=$HOME/local/bin:${{PATH:-}}
 
         cat {input.orf_chunks_files} | parallel -j1 '
         input_file={{}}

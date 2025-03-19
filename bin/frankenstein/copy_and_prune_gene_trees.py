@@ -32,7 +32,7 @@ if __name__ == '__main__':
     # Create a dictionary of clusters
     cluster_dict = defaultdict(list)
     for _, rows in clusters.iterrows():
-        cluster_dict[rows['Cluster']].append(rows['Genome'])
+        cluster_dict[str(rows['Cluster'])].append(rows['Genome'])
     
     # Deal with the "singletons" (clusters with two or fewer genomes) at the end. The cluster ID is "singleton"
     singletons = clusters[clusters['Cluster'] == 'singleton']
@@ -63,7 +63,7 @@ if __name__ == '__main__':
     # Loop through each cluster
     for cluster in tqdm(without_singletons, desc="Processing sister species clusters"):
 
-        os.makedirs(os.path.join(pruned_trees_dir, cluster), exist_ok=True)
+        os.makedirs(os.path.join(pruned_trees_dir, str(cluster)), exist_ok=True)
 
         # Determine the species in the cluster
         cluster_species = set(cluster_dict[cluster])
@@ -81,7 +81,7 @@ if __name__ == '__main__':
 
                 if len(active_tree_species_to_keep) >3:
                     active_tree.prune(active_tree_species_to_keep)
-                    active_tree.write(outfile=os.path.join(pruned_trees_dir, cluster, f"{gene}.pruned"))
+                    active_tree.write(outfile=os.path.join(pruned_trees_dir, str(cluster), f"{gene}.pruned"))
 
                     with open(os.path.join(logs_dir, f"{cluster}.txt"), 'a') as log_file:
                         log_file.write(f"Gene tree {gene} used with {len(active_tree_species_to_keep)} species\n")

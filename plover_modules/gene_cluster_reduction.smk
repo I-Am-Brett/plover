@@ -1,3 +1,6 @@
+subset_clusters = f'{snakemake_dir}/gene_cluster_reduction/subset_clusters.py'
+create_chunks = f'{snakemake_dir}/gene_cluster_reduction/create_chunks.py'
+
 rule reduce_cluster_count_choosing:
     input:
         new_clusters = f"{output_directory}/done/3_all_shared_genes_seqs/3.7_explode_new_clusters.done"
