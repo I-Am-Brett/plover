@@ -10,8 +10,82 @@ import logging
 import sys
 import os
 import polars as pl
+from collections import defaultdict, Counter
+import pandas as pd
+import networkx as nx
+from tqdm import tqdm
 
 sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path
+
+# Make the output folders
+def make_output_folders(output_directory, step):
+    os.makedirs(output_directory, exist_ok=True)
+    if step == "initial":
+        os.makedirs(os.path.join(output_directory, "3.1_original_clusters"), exist_ok=True)
+        os.makedirs(os.path.join(output_directory, "3.1_original_clusters", 'chunks'), exist_ok=True)
+        os.makedirs(os.path.join(output_directory, "3.1_original_clusters", 'clusters'), exist_ok=True)
+        return os.path.join(output_directory, "3.1_original_clusters", 'chunks'), os.path.join(output_directory, "3.1_original_clusters", 'clusters')
+    elif step == "hmm":
+        os.makedirs(os.path.join(output_directory, "3.2_refined_clusters"), exist_ok=True)
+        os.makedirs(os.path.join(output_directory, "3.2_refined_clusters", 'chunks'), exist_ok=True)
+        os.makedirs(os.path.join(output_directory, "3.2_refined_clusters", 'clusters'), exist_ok=True)
+        return os.path.join(output_directory, "3.2_refined_clusters", 'chunks'), os.path.join(output_directory, "3.2_refined_clusters", 'clusters')
+    elif step == "plm":
+        os.makedirs(os.path.join(output_directory, "3.3_final_clusters"), exist_ok=True)
+        os.makedirs(os.path.join(output_directory, "3.3_final_clusters", 'clusters'), exist_ok=True)
+        return os.path.join(output_directory, "3.3_final_clusters", 'chunks'), os.path.join(output_directory, "3.3_final_clusters", 'clusters')
+    else:
+        logging.error("Invalid 'step' provided")
+        sys.exit(1)
+
+
+def create_clusters_file(clusters_file, output_directory, step, map_file):
+    # Create network of significantly similar clusters
+    logging.info("Creating network of significantly similar clusters")
+    G = nx.Graph()
+    if step == "hmm":
+        blast_df = pd.read_csv(clusters_file, sep='\t')
+    elif step == "plm":
+        blast_df = pd.read_csv(clusters_file, sep='\t', header=None)
+        # Edit first two columns to get rid of -consensus at the end
+        blast_df[0] = blast_df[0].str.replace('-consensus', '')
+        blast_df[1] = blast_df[1].str.replace('-consensus', '')
+        # Edit the df to get rid of rows where the E-value (11th column) is greater than 1e-5
+        blast_df = blast_df[blast_df[10] <= 1e-5]
+    else:
+        logging.error("Invalid 'step' provided")
+        sys.exit(1)
+    for _, row in blast_df.iterrows():
+        G.add_edge(row[0], row[1])
+    clusters = list(nx.connected_components(G))
+
+    logging.info("Creating dictionary of cluster_id --> genes")
+    # Create a dictionary of cluster_id -> subclusters
+    original_clusters_dict = defaultdict(list)
+    for cluster_id, cluster in enumerate(clusters):
+        for subcluster in cluster:
+            original_clusters_dict[cluster_id].append(subcluster)
+    
+    # Load the mapping file
+    mapping_df = pl.read_csv(map_file, separator='\t')
+    mapping_df.columns = ['subcluster_id', 'gene']
+
+    # Create a dictionary of cluster_id -> genes (using the mapping file to connect subclusters to genes)
+    clusters_dict = defaultdict(list)
+    for cluster_id, subcluster, in original_clusters_dict.items():
+        genes = mapping_df.filter(pl.col('subcluster_id').is_in(subcluster))['gene'].to_list()
+        clusters_dict[cluster_id].extend(genes)
+    
+    logging.info("Writing out the new clusters mapping")
+    # Create a dataframe from the clusters_dict and save it to file
+    clusters_df = pd.DataFrame(list(clusters_dict.items()), columns=['cluster_id', 'genes'])
+    clusters_df = clusters_df.explode('genes')
+    if step == "hmm":
+        clusters_df.to_csv(os.path.join(output_directory, "3.2_refined_clusters", "hmm_to_genes.tsv"), sep='\t', index=False, header=False)
+    elif step == "plm":
+        clusters_df.to_csv(os.path.join(output_directory, "3.3_final_clusters", "plm_to_genes.tsv"), sep='\t', index=False, header=False)
+    
+    return clusters_dict
 
 # Stolen from https://github.com/lh3/readfq/blob/master/readfq.py
 def readfq(fp): # this is a generator function
@@ -45,58 +119,74 @@ def readfq(fp): # this is a generator function
                 yield name, seq, None # yield a fasta record instead
                 break
 
+def create_chunks(chunks_dir, clusters_dir, size_threshold):
+    # Get the size of each cluster file
+    file_sizes = {}
+    with os.scandir(clusters_dir) as entries:
+        for entry in entries:
+            file_sizes[entry.name] = entry.stat().st_size
+    
+    # Sort the files by size
+    sorted_files = sorted(file_sizes.items(), key=lambda x: x[1])
+
+    # Create chunks
+    total_size = 0
+    chunk_num = 0
+    chunk_files = []
+    for file, size in sorted_files:
+        if total_size + size > size_threshold:
+            if total_size != 0:
+                with open(os.path.join(chunks_dir, f"{chunk_num}.txt"), 'w') as out:
+                    for f in chunk_files:
+                        out.write(f"{f}\n")
+                total_size = 0
+                chunk_files = []
+                chunk_num += 1
+        total_size += size
+        file_without_extension = file.split('.')[0]
+        chunk_files.append(file_without_extension)
+    # Save any leftover files in the last chunk
+    if chunk_files:
+        with open(os.path.join(chunks_dir, f"{chunk_num}.txt"), 'w') as out:
+            for f in chunk_files:
+                out.write(f"{f}\n")
+
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
-    parent_parser.add_argument('--debug', help='output debug information', action="store_true")
-    #parent_parser.add_argument('--version', help='output version information and quit',  action='version', version=repeatm.__version__)
-    parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
-
-    # bin/explode_clusters.py --mmseqs-clusters {input.clusters} --proteome {input.proteomes} --output-directory {output.cluster_dir}
-    parent_parser.add_argument('--mmseqs-clusters', help='mmseqs cluster fastaish file', required=True)
+    parent_parser.add_argument('--clusters', help='mmseqs cluster fastaish file', required=True)
     parent_parser.add_argument('--proteome', help='proteome fasta file', required=True)
     parent_parser.add_argument('--output-directory', help='output directory', required=True)
     parent_parser.add_argument('--multi-copy', help='whether to include multiple-copy genes or discard them (True / False)', required=True)
-    parent_parser.add_argument('--organism', help='organism group', required=True)
-
+    parent_parser.add_argument('--step', help='Which step in the homology detection process are we', required=True)
+    parent_parser.add_argument('--map', help='Mapping file to link clusters to genes', required=False)
     args = parent_parser.parse_args()
 
-    # Setup logging
-    if args.debug:
-        loglevel = logging.DEBUG
-    elif args.quiet:
-        loglevel = logging.ERROR
+    logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+
+    # Make the chunks, and clusters folders
+    logging.info("Making output folders")
+    chunks_dir, clusters_dir = make_output_folders(args.output_directory, args.step)
+
+    # Convert the distance file (steps hmm and plm) to a cluster file
+    if args.step == "hmm" or args.step == "plm":
+        logging.info("Converting distance file to cluster file")
+        clusters_dict = create_clusters_file(args.clusters, args.output_directory, args.step, args.map)
     else:
-        loglevel = logging.INFO
-    logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+        logging.info("Reading in the clusters")
+        clusters_file = pl.read_csv(args.clusters, separator='\t', has_header=False).rename({"column_1": "cluster_id", "column_2": "gene"})
+        clusters_dict = defaultdict(list)
+        for cluster_id, gene in zip(clusters_file["cluster_id"], clusters_file["gene"]):
+            clusters_dict[cluster_id].append(gene)
 
-    # Make the 3.0_chunks, and 3.1_original_clusters folders
-    os.makedirs(args.output_directory, exist_ok=True)
-    if args.organism != "bacteria":
-        os.makedirs(os.path.join(args.output_directory, '3.0_chunks'), exist_ok=True)
-        os.makedirs(os.path.join(args.output_directory, '3.1_original_clusters'), exist_ok=True)
-
-    # Read clusters as 2-column representative, member
-    clusters = pl.read_csv(args.mmseqs_clusters, separator='\t')
-    clusters.columns = ['representative','member']
-    logging.info("Read in %d cluster+member entries from %d clusters" % (
-        len(clusters), len(clusters.groupby('representative').count())))
-
-    # Go through clusters, removing those that contain < 4 members
-    ok_clusters = set(clusters.groupby('representative').count().filter(pl.col('count') >= 0)['representative'])
-
-    to_remove = []
-
-    # Make a dict of rep -> members array
-    logging.info("Creating rep to members dict")
-    rep_to_members = {}
-    for row in clusters.rows(named=True):
-        rep = row['representative']
-        member = row['member']
-        if rep not in ok_clusters:
-            continue
-        if rep not in rep_to_members:
-            rep_to_members[rep] = []
-        rep_to_members[rep].append(member)
+    # Go through clusters_dict, removing those that contain < 4 members
+    if args.step == "plm":
+        logging.info("Removing clusters with < 4 members")
+        cluster_counter = Counter({k: len(v) for k, v in clusters_dict.items()})
+        ok_clusters = [k for k, v in cluster_counter.items() if v >= 4]
+    else:
+        ok_clusters = []
+        for cluster_key in clusters_dict.keys():
+            ok_clusters.append(cluster_key)
 
     # Iterate through the proteome, writing out each protein to its cluster
     logging.info("Reading proteome")
@@ -105,39 +195,17 @@ if __name__ == '__main__':
         for name, seq, qual in readfq(f):
             name_to_seq[name] = seq
 
+    # Write out the proteome to cluster files
     logging.info("Writing out clusters")
-    for rep, members in rep_to_members.items():
-        num_unique_seqs = len(set([name_to_seq[member] for member in members]))
-        with open(os.path.join(args.output_directory, "3.1_original_clusters", str(rep) + '.faa'), 'w') as out:
-            for member in members:
-                out.write('>' + member + '\n' + name_to_seq[member] + '\n')
+    for cluster_key in tqdm(ok_clusters, desc="Writing out clusters"):
+        with open(os.path.join(clusters_dir, str(cluster_key) + '.faa'), 'w') as out:
+            for gene in clusters_dict[cluster_key]:
+                out.write('>' + gene + '\n' + name_to_seq[gene] + '\n')
 
-    logging.info("Done the proteome")
+    logging.info("Written the proteome to cluster files")
 
-    file_sizes = {}
-    with os.scandir(os.path.join(args.output_directory, "3.1_original_clusters")) as entries:
-        for entry in entries:
-            file_sizes[entry.name] = entry.stat().st_size
-    sorted_files = sorted(file_sizes.items(), key=lambda x: x[1])
-    # print the first 10 files
-    for file, size in sorted_files[:10]:
-        logging.info(f"{file} {size}")
-    total_size = 0
-    chunk_num = 0
-    chunk_files = []
-    for file, size in sorted_files:
-        if total_size + size > 5e5:
-            with open(os.path.join(args.output_directory, "3.0_chunks", f"{chunk_num}"), 'w') as out:
-                for f in chunk_files:
-                    out.write(f"{f}\n")
-            total_size = 0
-            chunk_files = []
-            chunk_num += 1
-        total_size += size
-        file_without_extension = file.split('.')[0]
-        chunk_files.append(file_without_extension)
-    if chunk_files:
-        with open(os.path.join(args.output_directory, "3.0_chunks", f"{chunk_num}"), 'w') as out:
-            for f in chunk_files:
-                out.write(f"{f}\n")
+    if args.step == "initial" or args.step == "hmm":
+        logging.info("Creating chunks")
+        create_chunks(chunks_dir, clusters_dir, 5e5)
+
     logging.info("Finished!")

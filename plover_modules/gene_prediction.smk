@@ -78,7 +78,7 @@ rule make_orfs_prokka:
         input_file={{}}
         basename_file_without_extension=$(basename "{{}}" .fna)  # Or change extension based on your file format
         cp_output_file="{params.orfs_folder}/proteins/${{basename_file_without_extension}}.faa"
-        prokka "$input_file" --outdir {params.orfs_folder}/prokka/${{basename_file_without_extension}} --force --prefix ${{basename_file_without_extension}}
+        prokka "$input_file" --outdir {params.orfs_folder}/prokka/${{basename_file_without_extension}} --force --prefix ${{basename_file_without_extension}} --kingdom Viruses
         cp {params.orfs_folder}/prokka/${{basename_file_without_extension}}/${{basename_file_without_extension}}.faa $cp_output_file
         '
         """

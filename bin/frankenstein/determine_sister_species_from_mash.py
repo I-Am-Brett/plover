@@ -53,6 +53,9 @@ if __name__ == '__main__':
     # Remove columns P-value and shared-hashes
     mash = mash.drop(columns=[3, 4])
 
+    # Convert from ANI (out of 100, higher is more similar) to distance (0 is identical, 1 is most different)
+    mash[2] = 1 - (mash[2] / 100)
+
     # Remove rows where seq1 == seq2 and/or distance > threshold
     mash = mash[(mash[0] != mash[1]) & (mash[2] <= args.threshold)]
     print(f"Filtered MASH distance table to {len(mash)} entries.")

@@ -63,6 +63,6 @@ if __name__ == '__main__':
 
     # If it's more than 20MB, split it up into chunks of ~5MB each. With a very big consensus file, comes a very very big concatenated hmms file. Better to overly split it up in this case.
     if consensus_file_size <= 20:
-        shutil.move(args.consensus, os.path.join(args.output, os.path.basename(args.consensus)))
+        shutil.move(args.consensus, os.path.join(args.output, os.path.splitext(os.path.basename(args.consensus))[0] + ".fasta"))
     else:
         split_fasta(args.consensus, args.output, 5)

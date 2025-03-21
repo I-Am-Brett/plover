@@ -3,7 +3,7 @@ create_chunks = f'{snakemake_dir}/gene_cluster_reduction/create_chunks.py'
 
 rule reduce_cluster_count_choosing:
     input:
-        new_clusters = f"{output_directory}/done/3_all_shared_genes_seqs/3.7_explode_new_clusters.done"
+        plm_done = f"{output_directory}/done/3_all_shared_genes_seqs/explode_plm_clusters.done",
     output:
         chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
         done=touch(f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'),

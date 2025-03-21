@@ -48,7 +48,7 @@ rule run_fastani:
     resources:
         runtime = "1d",
         mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
-    threads: 20
+    threads: 10
     shell:
         """
         mkdir -p {output_directory}/frankenstein/mash && fastANI --rl {input.genome_list} --ql {input.genome_list} -t {threads} --output {output.mash_output}
