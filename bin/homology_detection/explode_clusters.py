@@ -44,7 +44,7 @@ def create_clusters_file(clusters_file, output_directory, step, map_file):
     logging.info("Creating network of significantly similar clusters")
     G = nx.Graph()
     if step == "hmm":
-        blast_df = pd.read_csv(clusters_file, sep='\t')
+        blast_df = pd.read_csv(clusters_file)
     elif step == "plm":
         blast_df = pd.read_csv(clusters_file, sep='\t', header=None)
         # Edit first two columns to get rid of -consensus at the end
@@ -67,13 +67,20 @@ def create_clusters_file(clusters_file, output_directory, step, map_file):
             original_clusters_dict[cluster_id].append(subcluster)
     
     # Load the mapping file
-    mapping_df = pl.read_csv(map_file, separator='\t')
+    mapping_df = pl.read_csv(map_file, separator='\t', has_header=False)
     mapping_df.columns = ['subcluster_id', 'gene']
+    # Make sure the subcluster_id is a string
+    mapping_df = mapping_df.with_columns([pl.col('subcluster_id').cast(pl.Utf8)])
 
     # Create a dictionary of cluster_id -> genes (using the mapping file to connect subclusters to genes)
     clusters_dict = defaultdict(list)
     for cluster_id, subcluster, in original_clusters_dict.items():
-        genes = mapping_df.filter(pl.col('subcluster_id').is_in(subcluster))['gene'].to_list()
+        if step == "hmm":
+            genes = mapping_df.filter(pl.col('subcluster_id').is_in(subcluster))['gene'].to_list()
+        elif step == "plm":
+            # The subcluster / genes are both integers, so "is_in" doesn't work
+            genes = mapping_df.filter(pl.col('subcluster_id').is_in(subcluster))['gene'].to_list()
+        
         clusters_dict[cluster_id].extend(genes)
     
     logging.info("Writing out the new clusters mapping")

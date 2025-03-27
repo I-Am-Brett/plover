@@ -1,4 +1,5 @@
 subset_clusters = f'{snakemake_dir}/gene_cluster_reduction/subset_clusters.py'
+filter_orfs_py = f'{snakemake_dir}/gene_cluster_reduction/overlapping_orfs.py'
 create_chunks = f'{snakemake_dir}/gene_cluster_reduction/create_chunks.py'
 
 rule reduce_cluster_count_choosing:
@@ -17,8 +18,8 @@ rule reduce_cluster_count_choosing:
     threads:
         1
     params:
-        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs/refined_clusters',
-        cluster_file = f'{output_directory}/3_all_shared_genes_seqs/refined_clusters_file.tsv',
+        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs/3.3_final_clusters/clusters',
+        cluster_file = f'{output_directory}/3_all_shared_genes_seqs/3.3_final_clusters/plm_to_genes.tsv',
         min_genes = min_genes,
     shell:
         """

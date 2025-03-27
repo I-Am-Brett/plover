@@ -51,10 +51,10 @@ rule bmge:
         """
         mkdir -p {params.output_directory}/7_alignment_trimming
         cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
-            if [[ '{{}}' =~ \.faa$ ]]; then 
-                bmge -i {params.output_directory}/6_alignments/{{}}.aln -of {params.output_directory}/7_alignment_trimming/{{}}.bmge -t AA -m BLOSUM30 -h 1 &> {log}_{{}}.log
-            else 
-                bmge -i {params.output_directory}/6_alignments/{{}}.aln -of {params.output_directory}/7_alignment_trimming/{{}}.bmge -t DNA -h 0.95 &> {log}_{{}}.log
+            bmge -i {params.output_directory}/6_alignments/{{}}.aln -of {params.output_directory}/7_alignment_trimming/{{}}.bmge -t AA -m BLOSUM30 -h 0.8 &> {log}_{{}}.log
+            if [ ! -s {params.output_directory}/7_alignment_trimming/{{}}.bmge ]; then
+                echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge is empty. Copying original..." >> {log}_{{}}.log
+                cp {params.output_directory}/6_alignments/{{}}.aln {params.output_directory}/7_alignment_trimming/{{}}.bmge
             fi
         '
         """

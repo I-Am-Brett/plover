@@ -266,7 +266,7 @@ def get_genes(og_matrix, species, min_covers, gene_list):
 
 def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_directory, output_directory):
     logging.info(f"Creating the chosen gene nucleome + proteome lists")
-    final_gene_proteomes = [os.path.join(output_directory, "3_all_shared_genes_seqs/refined_clusters", f"{gene}.faa") for gene in genes_to_use_final]
+    final_gene_proteomes = [os.path.join(output_directory, "3_all_shared_genes_seqs/3.3_final_clusters/clusters", f"{gene}.faa") for gene in genes_to_use_final]
 
     logging.info(f"Saving the final gene list")
     final_genes_list = os.path.join(reduce_output_directory, "orthology_clusters_subset")
@@ -299,19 +299,19 @@ def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_d
     #original_gene_matrix.to_csv(os.path.join(reduce_output_directory, "original_binary_matrix.csv"))
 
 
-    # Get the final_matrix_transpose * final_matrix and save it as a csv
-    logging.info("Creating the final pairwise matrix")
-    final_matrix = csr_matrix(final_gene_matrix, dtype=int)
-    final_matrix_t = final_matrix.T
-    final_pairwise_matrix = final_matrix_t @ final_matrix
-    final_pairwise_matrix = final_pairwise_matrix.toarray()
-    final_pairwise_matrix = pd.DataFrame(final_pairwise_matrix, index=species, columns=species)
-    pairwise_data_with_headers = np.vstack([
-        [""] + final_pairwise_matrix.columns.tolist(),
-        np.column_stack([final_pairwise_matrix.index, final_pairwise_matrix.values])
-    ])
-    np.savetxt(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"), pairwise_data_with_headers, delimiter=",", fmt="%s")
-    #final_pairwise_matrix.to_csv(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"))
+    # # Get the final_matrix_transpose * final_matrix and save it as a csv
+    # logging.info("Creating the final pairwise matrix")
+    # final_matrix = csr_matrix(final_gene_matrix, dtype=int)
+    # final_matrix_t = final_matrix.T
+    # final_pairwise_matrix = final_matrix_t @ final_matrix
+    # final_pairwise_matrix = final_pairwise_matrix.toarray()
+    # final_pairwise_matrix = pd.DataFrame(final_pairwise_matrix, index=species, columns=species)
+    # pairwise_data_with_headers = np.vstack([
+    #     [""] + final_pairwise_matrix.columns.tolist(),
+    #     np.column_stack([final_pairwise_matrix.index, final_pairwise_matrix.values])
+    # ])
+    # np.savetxt(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"), pairwise_data_with_headers, delimiter=",", fmt="%s")
+    # #final_pairwise_matrix.to_csv(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"))
 
     return final_gene_matrix
 

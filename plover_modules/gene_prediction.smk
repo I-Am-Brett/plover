@@ -1,7 +1,6 @@
 create_orf_chunks = f'{snakemake_dir}/predict_genes/create_orf_chunks.py'
 orfFinder = f'{snakemake_dir}/predict_genes/ORFfinder'
 rename_proteomes = f'{snakemake_dir}/predict_genes/rename_proteomes.py'
-filter_orfs_py = f'{snakemake_dir}/predict_genes/overlapping_orfs.py'
 
 
 checkpoint make_orf_chunks:

@@ -90,6 +90,8 @@ rule concatenate_hmms:
         concat_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.done")
     params:
         output_directory = output_directory
+    resources:
+        mem_mb = 50000,
     shell:
         """
         find {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmms/ -name "*.hmm" -print0 | xargs -0 cat >> {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt
@@ -200,11 +202,11 @@ checkpoint explode_new_clusters:
     params:
         output_directory = output_directory
     shell:
-        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --proteomes {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step hmm --map {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv"
+        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step hmm --map {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv"
 
 def prepare_for_plms(wildcards):
     checkpoint_output = checkpoints.explode_new_clusters.get(**wildcards).output[0]
-    refined_cluster_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/"+"{refined_cluster_chunk}.hmm.done", refined_cluster_chunk = glob_wildcards(os.path.join(checkpoint_output, "{refined_cluster_chunk}.txt")).refined_cluster_chunk)
+    refined_cluster_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/"+"{refined_cluster_chunk}.done", refined_cluster_chunk = glob_wildcards(os.path.join(checkpoint_output, "{refined_cluster_chunk}.txt")).refined_cluster_chunk)
     return [refined_cluster_chunk for refined_cluster_chunk in refined_cluster_chunks]
 
 rule refined_famsa:
@@ -226,7 +228,7 @@ rule refined_famsa:
 rule refined_hmmbuild:
     input:
         refined_aln_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/"+"{refined_cluster_chunk}.done",
-        refined_cluster_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/chunks/"+"{refined_cluster_chunk}.faa",
+        refined_cluster_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/chunks/"+"{refined_cluster_chunk}.txt",
     output:
         refined_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/"+"{refined_cluster_chunk}.done")
     conda:
@@ -332,4 +334,4 @@ rule explode_final_clusters:
     params:
         output_directory = output_directory
     shell:
-        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_clusters/plm_clusters.tsv --proteomes {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step plm --map {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmm_2_genes.tsv"
+        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step plm --map {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmm_to_genes.tsv"

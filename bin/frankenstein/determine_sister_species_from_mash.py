@@ -67,56 +67,107 @@ if __name__ == '__main__':
     mash.loc[:, 0] = mash[0].apply(lambda x: re.sub(r'\W|_', '', x))
     mash.loc[:, 1] = mash[1].apply(lambda x: re.sub(r'\W|_', '', x))
 
-
-    # Perform clustering on the MASH distance table.
-    # Importantly, some of the nucleotides may not be in the MASH distance table, but we still want to assign them to their own cluster.
-    # The other thing, is we NEED to make sure that the clusters overlap in species. We only want some very minimal overlap, but this is essential to ensure that we can combine the clusters later.
-
-    # Create a square-form distance matrix
-    print("Creating distance matrix...")
-    genome_set = set(nucleotides)
-    genome_list = sorted(genome_set)  # Sorted to ensure consistency
-    genome_index = {genome: i for i, genome in enumerate(genome_list)}
-
-    # Initialize a full distance matrix with NaNs
-    dist_matrix = np.full((len(genome_list), len(genome_list)), np.nan)
-
-    # Fill in known distances from MASH table
-    for _, row in mash.iterrows():
-        g1, g2, dist = row[0], row[1], row[2]
-        if g1 in genome_set and g2 in genome_set:
-            i, j = genome_index[g1], genome_index[g2]
-            dist_matrix[i, j] = dist
-            dist_matrix[j, i] = dist  # Ensure symmetry
     
-    # Convert from ANI (out of 100, higher is more similar) to distance (0 is identical, higher is more different)
-    #dist_matrix = 1 - (dist_matrix / 100)
 
-    # Replace NaNs with a large distance (effectively treating them as unlinked)
-    np.fill_diagonal(dist_matrix, 0)  # Self-distances are 0
-    dist_matrix = np.nan_to_num(dist_matrix, nan=1.0)  # Large value (1.0 means no similarity)
 
-    print("Beginning hierarchical clustering...")
-    # Convert to condensed form for hierarchical clustering
-    condensed_dist_matrix = ssd.squareform(dist_matrix)
 
-    # Perform hierarchical clustering using single-linkage to maximize connectivity
-    linkage_matrix = sch.linkage(condensed_dist_matrix, method='average')
 
-    # Extract flat clusters based on the MASH distance threshold
-    cluster_labels = sch.fcluster(linkage_matrix, t = 0.9, criterion='distance')
 
-    # Organize species into clusters
-    clusters = defaultdict(set)
-    for genome, cluster_id in zip(genome_list, cluster_labels):
-        clusters[cluster_id].add(genome)
 
-    # Write clusters a csv output. Col 1 is the cluster ID, Col 2 is the genome ID.
-    with open(args.output, 'w') as f:
-        f.write('Cluster,Genome\n')
-        for cluster_id, genomes in clusters.items():
-            for genome in genomes:
-                f.write(f'{cluster_id},{genome}\n')
-    print(f"Clusters written to {args.output}")
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+    # # Perform clustering on the MASH distance table.
+    # # Importantly, some of the nucleotides may not be in the MASH distance table, but we still want to assign them to their own cluster.
+    # # The other thing, is we NEED to make sure that the clusters overlap in species. We only want some very minimal overlap, but this is essential to ensure that we can combine the clusters later.
+
+    # # Create a square-form distance matrix
+    # print("Creating distance matrix...")
+    # genome_set = set(nucleotides)
+    # genome_list = sorted(genome_set)  # Sorted to ensure consistency
+    # genome_index = {genome: i for i, genome in enumerate(genome_list)}
+
+    # # Initialize a full distance matrix with NaNs
+    # dist_matrix = np.full((len(genome_list), len(genome_list)), np.nan)
+
+    # # Fill in known distances from MASH table
+    # for _, row in mash.iterrows():
+    #     g1, g2, dist = row[0], row[1], row[2]
+    #     if g1 in genome_set and g2 in genome_set:
+    #         i, j = genome_index[g1], genome_index[g2]
+    #         dist_matrix[i, j] = dist
+    #         dist_matrix[j, i] = dist  # Ensure symmetry
+    
+    # # Convert from ANI (out of 100, higher is more similar) to distance (0 is identical, higher is more different)
+    # #dist_matrix = 1 - (dist_matrix / 100)
+
+    # # Replace NaNs with a large distance (effectively treating them as unlinked)
+    # np.fill_diagonal(dist_matrix, 0)  # Self-distances are 0
+    # dist_matrix = np.nan_to_num(dist_matrix, nan=1.0)  # Large value (1.0 means no similarity)
+
+    # print("Beginning hierarchical clustering...")
+    # # Convert to condensed form for hierarchical clustering
+    # condensed_dist_matrix = ssd.squareform(dist_matrix)
+
+    # # Perform hierarchical clustering using single-linkage to maximize connectivity
+    # linkage_matrix = sch.linkage(condensed_dist_matrix, method='average')
+
+    # # Extract flat clusters based on the MASH distance threshold
+    # cluster_labels = sch.fcluster(linkage_matrix, t = 0.9, criterion='distance')
+
+    # # Organize species into clusters
+    # clusters = defaultdict(set)
+    # for genome, cluster_id in zip(genome_list, cluster_labels):
+    #     clusters[cluster_id].add(genome)
+
+    # # Write clusters a csv output. Col 1 is the cluster ID, Col 2 is the genome ID.
+    # with open(args.output, 'w') as f:
+    #     f.write('Cluster,Genome\n')
+    #     for cluster_id, genomes in clusters.items():
+    #         for genome in genomes:
+    #             f.write(f'{cluster_id},{genome}\n')
+    # print(f"Clusters written to {args.output}")
 
 
