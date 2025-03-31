@@ -1,0 +1,63 @@
+#!/usr/bin/env python3
+__author__ = "Brett Babec"
+__license__ = "GPL3"
+__maintainer__ = "Brett Babec"
+__email__ = "brettbabec@gmail.com"
+__status__ = "Development"
+
+import pandas as pd
+import numpy as np
+import argparse
+import os
+from collections import defaultdict
+from tqdm import tqdm
+import ete3
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description='Graft subclade trees onto the master tree')
+    parser.add_argument('--input', type=str, help='The SpeciesRax folder')
+    parser.add_argument('--output', type=str, help='The output folder')
+    parser.add_argument('--functional-groups', type=str, help='The functional groups file')
+    args = parser.parse_args()
+
+    # Create a list of tree names (e.g., args.input/{name}/species_trees/inferred_species_tree.newick)
+    all_species_trees = []
+    all_species_trees = [subclade for subclade in os.listdir(args.input) if subclade != "master"]
+
+    # Load the master tree
+    master_tree = ete3.Tree(os.path.join(args.input, "master", "species_trees", "inferred_species_tree.newick"), format=1)
+
+
+
+    for subclade in tqdm(all_species_trees, desc="Pruning master tree"):
+        # Get every single clade in the whole tree
+        all_clades = master_tree.get_descendants()
+
+        # Get the subclade in the master tree
+        subclade_clade = [clade for clade in all_clades if clade.name == subclade][0]
+
+        # Find all the descendants of the subclade in the master tree
+        subclade_descendants = subclade_clade.get_descendants()
+
+        # Remove the subclade descendants from the all_clades list
+        all_clades = [clade for clade in all_clades if clade not in subclade_descendants]
+
+        # Prune the master tree to the all_clades list
+        master_tree.prune(all_clades)
+
+        # Rename the subclade in the master tree to "frankenstein_{subclade}"
+        subclade_clade.name = f"frankenstein_{subclade}"
+
+    for subclade in tqdm(all_species_trees, desc="grafting subclades onto master tree"):
+        # Load the subclade tree
+        subclade_tree = ete3.Tree(os.path.join(args.input, subclade, "species_trees", "inferred_species_tree.newick"), format=1)
+
+        # Replace the master tree subclade with the subclade tree (the root of the subclade tree and the master tree's subclade tip become one)
+        subclade_clade = master_tree.search_nodes(name=f"frankenstein_{subclade}")[0]
+        subclade_clade.add_child(subclade_tree)
+
+        # Make sure the master tree clade and the subclade root are merged into one (rather than the subclade tree being a child of the master tree clade)
+        subclade_clade.delete()
+    
+    # Write the master tree to the output file
+    master_tree.write(outfile=os.path.join(args.output), format=1)

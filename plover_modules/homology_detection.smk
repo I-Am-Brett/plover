@@ -53,7 +53,7 @@ rule initial_clusters:
         aln_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/alignments/"+"{cluster_chunk}.done")
     threads: 2
     resources:
-        mem_mb = 6000, # Very overkill... maybe ?
+        mem_mb = 32000, # Very overkill... maybe ?
         runtime = "2d",
     params:
         output_directory = output_directory,
@@ -144,9 +144,13 @@ rule hmmsearch:
     params:
         output_directory = output_directory,
         consensus_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_chunks/"+"{hmmsearch_chunk}.fasta",
+    threads: 10
+    resources:
+        mem_mb = 50000,
+        runtime = "2d",
     shell:
         """
-        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch -p && hmmsearch --tblout {output.tbl_output} -E 0.000000000001 {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt {params.consensus_chunk}
+        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch -p && hmmsearch --cpu {threads} --tblout {output.tbl_output} -E 0.000000000001 {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt {params.consensus_chunk}
         """
 
 rule finish_hmmsearch:
@@ -185,6 +189,8 @@ rule reformat_hmmsearch:
         "pypy"
     params:
         output_directory = output_directory
+    resources:
+        mem_mb = 50000,
     shell:
         """
         pypy /home/n10461116/git/plover/testing/test_conversion.py --input {input.combined_file} --output {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --orthology {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv
@@ -216,7 +222,7 @@ rule refined_famsa:
         refined_aln_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/"+"{refined_cluster_chunk}.done")
     threads: 2
     resources:
-        mem_mb = 6000, # Very overkill... maybe ?
+        mem_mb = 32000, # Very overkill... maybe ?
         runtime = "2d",
     params:
         output_directory = output_directory,
@@ -235,6 +241,8 @@ rule refined_hmmbuild:
         "bretthmmer"
     params:
         output_directory = output_directory
+    resources:
+        mem_mb = 8000,
     shell:
         """
         mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms && cat {input.refined_cluster_chunk} | parallel -j1 'hmmbuild --amino {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/{{}}.aln'

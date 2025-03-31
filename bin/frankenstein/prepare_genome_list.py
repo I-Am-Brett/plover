@@ -13,15 +13,17 @@ from collections import defaultdict
 import scipy.cluster.hierarchy as sch
 import scipy.spatial.distance as ssd
 from tqdm import tqdm
-import networkx as nx
 import re
+from ete3 import Tree
 
 if __name__ == '__main__':
     #Parse arguments
     parser = argparse.ArgumentParser(description='Prepare a list of genomes for use in the Frankenstein pipeline.')
-    parser.add_argument('--matrix', type=str, help='Path to the gene presence/absence matrix (CSV).')
+    parser.add_argument('--gene_trees', type=str, help='Path to the gene presence/absence matrix (CSV).')
     parser.add_argument('--output', type=str, help='Path to the output directory.')
+    parser.add_argument('--original-matrix', type=str, help='Path to the original gene presence/absence matrix (CSV).')
     parser.add_argument('--nucleotide-list', type=str, help='The nucleotide directory paths.')
+    parser.add_argument('--frankenstein-folder', type=str, help='The Frankenstein folder.')
     args = parser.parse_args()
 
     #Read in the nucleotide list as a dictionary.
@@ -31,18 +33,46 @@ if __name__ == '__main__':
     #The key is the genome ID, the value is the genome file path
     nucleotides = {}
     with open(args.nucleotide_list, 'r') as f:
-        for line in tqdm(f, desc='Reading nucleotide list', total=sum(1 for line in open(args.nucleotide_list))):
+        for line in f:
             file_path = line.strip()
             genome_id = os.path.basename(file_path)
             genome_id = genome_id.split('.')[0]
             genome_id = re.sub(r'\W|_', '', genome_id)
             nucleotides[genome_id] = file_path
 
-    #Read in the gene presence/absence matrix
-    #The matrix should be in the format of rows = genes, columns = genomes
-    #The first column is the gene ID, the first row is the genome ID
-    #The rest of the matrix is True and False indicating presence/absence of the gene family in the genome
-    matrix = pd.read_csv(args.matrix, index_col=0)
+    #Read in all the .contree files in the gene_trees directory.
+    #All the tree leaves are in the format "species_GeneID"
+    #Identify which species are present with which genes and create a gene presence/absence matrix in numpy format.
+    #The matrix is a binary matrix where 1 indicates the gene is present in the species and 0 indicates the gene is absent.
+    #The matrix is in alphabetical order by species (columns) and genes (rows).
+
+    gene_trees = os.listdir(args.gene_trees)
+    gene_trees = [os.path.join(args.gene_trees, x) for x in gene_trees if x.endswith('.contree')]
+    gene_trees = sorted(gene_trees)
+
+    all_species = list(nucleotides.keys())
+    all_species = sorted(all_species)
+
+    binary_matrix = np.zeros((len(gene_trees), len(all_species)), dtype=bool)
+
+    for i, gene_tree in enumerate(tqdm(gene_trees, desc="Building gene presence/absence matrix")):
+        species_in_tree = set()
+        with open(gene_tree, 'r') as f:
+            try:
+                tree = Tree(f.readline().strip())
+            except:
+                print(f"Malformed tree in {gene_tree}, won't be using it")
+                continue
+            for leaf in tree:
+                species, gene = leaf.name.split('_')
+                species_in_tree.add(species)
+        for tree_sp in species_in_tree:
+            binary_matrix[i, all_species.index(tree_sp)] = 1
+
+    #Create a pandas DataFrame from the numpy matrix
+    #The index is the gene ID
+    #The columns are the species
+    matrix = pd.DataFrame(binary_matrix, index=[os.path.basename(x).split('.')[0] for x in gene_trees], columns=all_species)
 
     # Convert True and False to 1s and 0s
     matrix = matrix.astype(int)
@@ -74,3 +104,31 @@ if __name__ == '__main__':
         with open(os.path.join(args.output, f'set_{i}.txt'), 'w') as f:
             for genome in disjoint_set:
                 f.write(f'{nucleotides[genome]}\n')
+    
+
+
+    #Create a gene presence/absence matrix for each disjoint set
+    #The matrix is a binary matrix where 1 indicates the gene is present in the species and 0 indicates the gene is absent.
+    #The matrix is in alphabetical order by species (columns) and genes (rows).
+    #We can do this by filtering the original matrix by each disjoint set's species and writing out the matrix to a file.
+    for i, disjoint_set in enumerate(disjoint_sets):
+        os.makedirs(os.path.join(args.frankenstein_folder, str(i)), exist_ok=True)
+        os.makedirs(os.path.join(args.frankenstein_folder, str(i), "matrices"), exist_ok=True)
+        matrix_subset = matrix[list(disjoint_set)]
+        matrix_subset.to_csv(os.path.join(args.frankenstein_folder, str(i), "matrices", 'final.csv'))
+    
+    # Load the original matrix (CSV file in the same format as the above matrix)
+    matrix = pd.read_csv(args.original_matrix, index_col=0)
+    matrix = matrix.loc[:, (matrix != 0).any(axis=0)]
+
+    # Delete any columns if the species does not appear in any disjoint set
+    species_to_delete = set(matrix.columns) - set([species for disjoint_set in disjoint_sets for species in disjoint_set])
+    matrix = matrix.drop(columns=species_to_delete)
+
+    # Make sure the columns are in alphabetical order
+    matrix = matrix[sorted(matrix.columns)]
+    
+    # Create a new matrix for each disjoint set
+    for i, disjoint_set in enumerate(disjoint_sets):
+        matrix_subset = matrix[list(disjoint_set)]
+        matrix_subset.to_csv(os.path.join(args.frankenstein_folder, str(i), "matrices", 'original.csv'))
