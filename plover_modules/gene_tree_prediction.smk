@@ -17,7 +17,7 @@ rule align_clusters:
         f"{snakemake_envs}/famsa.yml" 
     threads: 2
     resources:
-        mem_mb = 6000, # Very overkill... maybe ?
+        mem_mb = 32000, # Very overkill... maybe ?
         runtime = "2d",
     log:
         f'{output_directory}/'+'logs/6_alignments/{chunk}'

@@ -72,22 +72,29 @@ if __name__ == '__main__':
     #Create a pandas DataFrame from the numpy matrix
     #The index is the gene ID
     #The columns are the species
+    print("Assigning species and gene IDs to the matrix")
     matrix = pd.DataFrame(binary_matrix, index=[os.path.basename(x).split('.')[0] for x in gene_trees], columns=all_species)
 
     # Convert True and False to 1s and 0s
+    print("Converting boolean matrix to integer matrix")
     matrix = matrix.astype(int)
 
     # Remove any columns that are all 0s
+    print("Removing columns that are all 0s (Species with no genes)")
     matrix = matrix.loc[:, (matrix != 0).any(axis=0)]
     
     #Use scipy single-linkage clustering
+    print("Creating cooccurrence matrix")
     binary_matrix = matrix.to_numpy().T  # Transpose: genomes as rows
 
     # Compute Jaccard Distance using scipy (vectorized, efficient)
+    print("Computing Jaccard distance matrix")
     distances = ssd.pdist(binary_matrix, metric="jaccard")  # Condensed distance matrix
 
     # Perform single-linkage clustering
+    print("Performing single-linkage clustering")
     linkage_matrix = sch.linkage(distances, method='single')
+    print("Extracting clusters")
     clusters = sch.fcluster(linkage_matrix, t=1-1e-14, criterion='distance') # Any connection is a connection!!!
 
     disjoint_sets = {}
@@ -111,7 +118,8 @@ if __name__ == '__main__':
     #The matrix is a binary matrix where 1 indicates the gene is present in the species and 0 indicates the gene is absent.
     #The matrix is in alphabetical order by species (columns) and genes (rows).
     #We can do this by filtering the original matrix by each disjoint set's species and writing out the matrix to a file.
-    for i, disjoint_set in enumerate(disjoint_sets):
+    print("Creating gene presence/absence matrices for each disjoint set")
+    for i, disjoint_set in enumerate(tqdm(disjoint_sets)):
         os.makedirs(os.path.join(args.frankenstein_folder, str(i)), exist_ok=True)
         os.makedirs(os.path.join(args.frankenstein_folder, str(i), "matrices"), exist_ok=True)
         matrix_subset = matrix[list(disjoint_set)]

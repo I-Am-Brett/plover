@@ -48,9 +48,15 @@ if __name__ == '__main__':
         # Rename the subclade in the master tree to "frankenstein_{subclade}"
         subclade_clade.name = f"frankenstein_{subclade}"
 
+    i = 0
     for subclade in tqdm(all_species_trees, desc="grafting subclades onto master tree"):
         # Load the subclade tree
         subclade_tree = ete3.Tree(os.path.join(args.input, subclade, "species_trees", "inferred_species_tree.newick"), format=1)
+        # Loop through every internal clade and rename it to "f{i}"
+        for node in subclade_tree.traverse():
+            if not node.is_leaf():
+                node.name = f"f{i}"
+                i += 1
 
         # Replace the master tree subclade with the subclade tree (the root of the subclade tree and the master tree's subclade tip become one)
         subclade_clade = master_tree.search_nodes(name=f"frankenstein_{subclade}")[0]
@@ -59,5 +65,11 @@ if __name__ == '__main__':
         # Make sure the master tree clade and the subclade root are merged into one (rather than the subclade tree being a child of the master tree clade)
         subclade_clade.delete()
     
+    # Loop through every internal clade in the master tree and continue renaming them to "f{i}" (obviously, don't rename the subclade clades)
+    for node in master_tree.traverse():
+        if not node.is_leaf() and not node.name.startswith("f"):
+            node.name = f"f{i}"
+            i += 1
+
     # Write the master tree to the output file
     master_tree.write(outfile=os.path.join(args.output), format=1)

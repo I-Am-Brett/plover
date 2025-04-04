@@ -8,7 +8,8 @@ get_sister_species_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_i
 brettsensus_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/brettsensus.py'
 prepare_gene_trees_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/copy_and_prune_gene_trees.py'
 frankenstein_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/frankenstein.py'
-output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Gammaproteobacteria_confirmation')
+output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Bacilli_confirmation')
+# output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Gammaproteobacteria_confirmation')
 
 rule all:
     input:
@@ -29,11 +30,13 @@ checkpoint prepare_genome_list:
     resources:
         runtime = "1d",
         mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
+    log:
+        f'{output_directory}/logs/frankenstein/prepare_genome_list.log',
     shell:
         """
         mkdir -p {params.frankenstein_folder}
         mkdir -p {output.genome_list_folder} 
-        pypy {prepare_genome_list_py} --gene_trees {params.gene_trees_dir} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --frankenstein-folder {params.frankenstein_folder} --original-matrix {params.original_matrix}
+        pypy {prepare_genome_list_py} --gene_trees {params.gene_trees_dir} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --frankenstein-folder {params.frankenstein_folder} --original-matrix {params.original_matrix} &> {log}
         """
 
 def detect_disjoint_sets(wildcards):
@@ -54,14 +57,17 @@ rule cluster_sister_species:
     params:
         sister_species = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/all_clusters.csv',
         og_matrix = f'{output_directory}/frankenstein/'+'{disjoint_set}/matrices/original.csv',
-        similarity_threshold = 0.80,
+        similarity_threshold = 0.6,
         jaccard_output = f'{output_directory}/frankenstein/'+'{disjoint_set}/matrices/jaccard.csv',
         reps_output = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/reps.csv',
         master_tree_species = f'{output_directory}/frankenstein/'+'{disjoint_set}/master_tree_species.txt',
+    log:
+        f'{output_directory}/logs/frankenstein/'+'{disjoint_set}/sister_species/cluster_sister_species.log',
+    threads: 20
     shell:
         """
         mkdir -p {output_directory}/frankenstein/{wildcards.disjoint_set}/sister_species
-        pypy {get_sister_species_py} --genomes {input} --output {params.sister_species} --matrix {params.og_matrix} --threshold {params.similarity_threshold} --jaccard {params.jaccard_output} --reps {params.reps_output} --master-tree {params.master_tree_species}
+        pypy {get_sister_species_py} --genomes {input} --threads {threads} --output {params.sister_species} --matrix {params.og_matrix} --threshold {params.similarity_threshold} --jaccard {params.jaccard_output} --reps {params.reps_output} --master-tree {params.master_tree_species} &> {log}
         """
 
 rule prepare_gene_trees_master:
@@ -120,7 +126,7 @@ rule brettsensus:
         runtime = "1d",
         mem_mb = 50000,
     params:
-        maximum_sp = 200,
+        maximum_sp = 700,
         sister_species = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/all_clusters.csv',
         reps = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/reps.csv',
         speciesrax_tree = f'{output_directory}/frankenstein/'+'{disjoint_set}/speciesrax/master/species_trees/inferred_species_tree.newick',

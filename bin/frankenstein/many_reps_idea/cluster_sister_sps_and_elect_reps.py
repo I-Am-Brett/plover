@@ -9,11 +9,30 @@ import pandas as pd
 import numpy as np
 import argparse
 import os
-from collections import defaultdict
+from collections import defaultdict, Counter
 import scipy.cluster.hierarchy as sch
 import scipy.spatial.distance as ssd
 from tqdm import tqdm
 import re
+import logging
+import datetime
+from sklearn.metrics import pairwise_distances
+from scipy.sparse import csc_matrix
+
+# def jaccard_distance_binary(X):
+#     n = X.shape[0]
+#     D = np.zeros((n, n), dtype=np.float32)
+#     for i in tqdm(range(n), desc="Calculating Jaccard Distances", unit=" species"):
+#         A = X[i]
+#         rest = X[i+1:]
+
+#         intersection = np.logical_and(A, rest).sum(axis=1)
+#         union = np.logical_or(A, rest).sum(axis=1)
+
+#         dist = 1.0 - (intersection / np.where(union == 0, 1, union))
+#         D[i, i+1:] = dist
+#         D[i+1:, i] = dist
+#     return D
 
 # Identify the species that is most similar to the other species in the cluster
 def find_most_intra_similar(cluster, jaccard, current_cluster):
@@ -89,9 +108,14 @@ if __name__ == '__main__':
     parser.add_argument('--jaccard', type=str, help='Path to the Jaccard distance matrix.')
     parser.add_argument('--reps', type=str, help='Path to the board members file.')
     parser.add_argument('--master-tree', type=str, help='Path to the master tree file.')
+    parser.add_argument('--threads', type=int, help='Number of threads to use.')
     args = parser.parse_args()
 
+    loglevel = logging.INFO
+    logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+
     # Read in the genome list
+    logging.info("Reading in the genome list...")
     nucleotides = []
     with open(args.genomes, 'r') as f:
         for line in f:
@@ -102,25 +126,110 @@ if __name__ == '__main__':
             nucleotides.append(genome_id)
 
     # Read the gene presence/absence matrix, it already has the species in alphabetical order (columns) and genes (rows)
-    matrix = pd.read_csv(args.matrix, index_col=0)
-    matrix = matrix.loc[:, nucleotides]
-    # Convert the matrix from boolean to integer
-    matrix = matrix.astype(int)
+    logging.info("Reading in the gene presence/absence matrix in chunks of 5000...")
+    # Define the chunk size for reading the file
+    chunk_size = 5000  # Adjust this based on your file size and memory constraints
 
-    # Perform single linkage clustering based on the Jaccard distance
-    # Any two species with a Jaccard distance less than the threshold are considered sister species
-    distances = ssd.pdist(matrix.T, 'jaccard')
-    linkage = sch.linkage(distances, method='single')
-    clusters = sch.fcluster(linkage, args.threshold, criterion='distance')
+    # Initialize an empty DataFrame to store the data
+    data_chunks = []
+
+    # Open the file and read it in chunks
+    with pd.read_csv(args.matrix, index_col=0, chunksize=chunk_size, low_memory=False) as f:
+        for chunk in tqdm(f, desc="Loading CSV", unit=" chunks"):
+            data_chunks.append(chunk)
+    # with tqdm(total=None, desc="Loading CSV ", unit="rows") as pbar:
+    #     for chunk in pd.read_csv(args.matrix, index_col=0, chunksize=chunk_size):
+    #         data_chunks.append(chunk)
+    #         pbar.update(len(chunk))
+
+    # Concatenate all chunks into a single DataFrame
+    logging.info("Concatenating the data chunks...")
+    matrix = pd.concat(data_chunks)
+    #matrix = pd.read_csv(args.matrix, index_col=0)
+    # Convert the matrix from boolean to integer
+    matrix = matrix.to_numpy()
+    matrix = matrix.astype(bool)
+    matrix_array = matrix.T
+
+    # Computing the binary matrix
+    logging.info("Computing the binary matrix...")
+    distances = pairwise_distances(matrix_array, metric='jaccard', n_jobs=args.threads)
+    logging.info("Converting to squareform...")
+    sqr_distances = ssd.squareform(distances, checks=False)
+    logging.info("Performing single linkage clustering...")
+    linkage = sch.linkage(sqr_distances, method='complete')
+    logging.info("Extracting clusters...")
+
+
+    final_clusters = {}
+    previous_clusters = {}
+    threshold = args.threshold
+    cluster_id_counter = 0
+    keep_clustering = True
+    random_counter = 0
+
+    while keep_clustering:
+        # Step 1: Assign temporary clusters at current threshold
+        temp_assignments = sch.fcluster(linkage, threshold, criterion='distance')
+        temp_clusters = {sp: cl for sp, cl in zip(nucleotides, temp_assignments) if sp not in final_clusters}
+
+        # Step 2: Count species per cluster
+        cluster_counts = Counter(temp_clusters.values())
+
+        # Step 3: Track stragglers and group them by previous cluster ID (ints only)
+        straggler_groups = defaultdict(list)
+        for sp, cl in temp_clusters.items():
+            if cluster_counts[cl] < 4:
+                if threshold >= 0.53:
+                    straggler_groups[random_counter].append(sp)
+                    random_counter += 1
+                else:
+                    prev_cl = previous_clusters.get(sp)
+                    straggler_groups[prev_cl].append(sp)
+
+        for group in straggler_groups.values():
+            for sp in group:
+                final_clusters[sp] = cluster_id_counter
+            cluster_id_counter += 1
+
+        # Step 4: Finalize mid-size clusters
+        for cl, count in cluster_counts.items():
+            if 4 <= count <= 400:
+                cluster_members = [sp for sp, cluster in temp_clusters.items() if cluster == cl]
+                for sp in cluster_members:
+                    final_clusters[sp] = cluster_id_counter
+                cluster_id_counter += 1
+
+        # Step 5: Identify large clusters for next round
+        large_clusters = [cl for cl, count in cluster_counts.items() if count > 400]
+        if not large_clusters or threshold <= 0:
+            # Finalize any remaining unassigned species
+            for sp, cl in temp_clusters.items():
+                if sp not in final_clusters:
+                    final_clusters[sp] = cluster_id_counter
+            keep_clustering = False
+        else:
+            # Save current cluster assignments for straggler ancestry
+            previous_clusters = temp_clusters.copy()
+            threshold -= 0.05
+        logging.info(f"Current threshold: {int(threshold)}, finalised clusters: \n {final_clusters} \n")
+
+    # Build reverse mapping: cluster_id -> list of species
+    cluster_dict = defaultdict(list)
+    for species, cluster in final_clusters.items():
+        cluster_dict[cluster].append(species)
 
     # Write the clusters to a file (one cluster per line, cluster ID is column 1, species ID is column 2)
+    logging.info("Writing the clusters to file...")
     with open(os.path.join(args.output), 'w') as f:
-        for cluster, species in zip(clusters, nucleotides):
-            f.write(f'{cluster},{species}\n')
+        for cluster in cluster_dict.keys():
+            for species in cluster_dict[cluster]:
+                f.write(f'{cluster},{species}\n')
     
     # Save the Jaccard distance matrix
-    jaccard_matrix = pd.DataFrame(ssd.squareform(distances), index=nucleotides, columns=nucleotides)
-    jaccard_matrix.to_csv(args.jaccard)
+    #jaccard_matrix = pd.DataFrame(ssd.squareform(distances), index=nucleotides, columns=nucleotides)
+    jaccard_matrix = pd.DataFrame(distances, index=nucleotides, columns=nucleotides)
+    #jaccard_matrix.to_csv(args.jaccard)
 
 
     # Now, for each cluster (with 4 or more species), we need to identify the three following species:
@@ -134,10 +243,10 @@ if __name__ == '__main__':
     # The output file will be written to the same directory as the cluster file.
     # The output file will be named 'sister_species_board_members.tsv'
 
-    #1. Convert the clusters object to a dictionary
-    cluster_dict = defaultdict(list)
-    for cluster, species in zip(clusters, nucleotides):
-        cluster_dict[cluster].append(species)
+    # #1. Convert the clusters object to a dictionary
+    # cluster_dict = defaultdict(list)
+    # for cluster, species in zip(clusters, nucleotides):
+    #     cluster_dict[cluster].append(species)
     
     #2. Disregard clusters with less than 4 species
     trimmed_cluster_dict = {k:v for k,v in cluster_dict.items() if len(v) >= 4}

@@ -133,6 +133,7 @@ def detect_hmmsearch_chunking(wildcards):
     hmmsearch_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch/" + "{hmmsearch_chunk}.done", hmmsearch_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmmsearch_chunk}.fasta")).hmmsearch_chunk)
     return [hmmsearch_chunk for hmmsearch_chunk in hmmsearch_chunks]
 
+# Raise the threshold to 1e-40 to ensure we aren't overclustering
 rule hmmsearch:
     input:
         f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/consensus_evaluation.done"
@@ -144,13 +145,14 @@ rule hmmsearch:
     params:
         output_directory = output_directory,
         consensus_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_chunks/"+"{hmmsearch_chunk}.fasta",
+        threshold = 1e-40
     threads: 10
     resources:
         mem_mb = 50000,
         runtime = "2d",
     shell:
         """
-        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch -p && hmmsearch --cpu {threads} --tblout {output.tbl_output} -E 0.000000000001 {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt {params.consensus_chunk}
+        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch -p && hmmsearch --cpu {threads} --tblout {output.tbl_output} -E {params.threshold} {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt {params.consensus_chunk}
         """
 
 rule finish_hmmsearch:

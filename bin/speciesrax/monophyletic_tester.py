@@ -152,6 +152,7 @@ if __name__ == '__main__':
 
     # Load the taxonomy file and the tree file
     taxonomy_df, tree = generate_tax_df(args.tax, args.tree)
+    print(taxonomy_df.head())
 
     # Create a dictionary to store the monophyleticity of each taxonomic level
     # The dictionary will be the taxonomic level as the key, and will have a list of 2 values, the number of monophyletic groups and the total number of groups
