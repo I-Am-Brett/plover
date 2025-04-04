@@ -163,61 +163,76 @@ if __name__ == '__main__':
 
     final_clusters = {}
     previous_clusters = {}
-    threshold = args.threshold
+    threshold = 1
     cluster_id_counter = 0
     keep_clustering = True
     random_counter = 0
 
-    while keep_clustering:
-        # Step 1: Assign temporary clusters at current threshold
-        temp_assignments = sch.fcluster(linkage, threshold, criterion='distance')
-        temp_clusters = {sp: cl for sp, cl in zip(nucleotides, temp_assignments) if sp not in final_clusters}
+    while threshold >= 0:
+        print(f"Current threshold: {threshold}")
+        clusters = sch.fcluster(linkage, threshold, criterion='distance')
+        cluster_dict = defaultdict(list)
+        for species, cluster in zip(nucleotides, clusters):
+            cluster_dict[cluster].append(species)
+        
+        threshold_to_nearest_hundredth = int(threshold * 100)
+        specific_output = os.path.join(args.output + f'_clusters_{int(threshold_to_nearest_hundredth)}.csv')
+        with open(specific_output, 'w') as f:
+            for cluster, species in cluster_dict.items():
+                f.write(f'{cluster},{species}\n')
+        threshold -= 0.01
+    exit(1)
 
-        # Step 2: Count species per cluster
-        cluster_counts = Counter(temp_clusters.values())
+    # while keep_clustering:
+    #     # Step 1: Assign temporary clusters at current threshold
+    #     temp_assignments = sch.fcluster(linkage, threshold, criterion='distance')
+    #     temp_clusters = {sp: cl for sp, cl in zip(nucleotides, temp_assignments) if sp not in final_clusters}
 
-        # Step 3: Track stragglers and group them by previous cluster ID (ints only)
-        straggler_groups = defaultdict(list)
-        for sp, cl in temp_clusters.items():
-            if cluster_counts[cl] < 4:
-                if threshold >= 0.53:
-                    straggler_groups[random_counter].append(sp)
-                    random_counter += 1
-                else:
-                    prev_cl = previous_clusters.get(sp)
-                    straggler_groups[prev_cl].append(sp)
+    #     # Step 2: Count species per cluster
+    #     cluster_counts = Counter(temp_clusters.values())
 
-        for group in straggler_groups.values():
-            for sp in group:
-                final_clusters[sp] = cluster_id_counter
-            cluster_id_counter += 1
+    #     # Step 3: Track stragglers and group them by previous cluster ID (ints only)
+    #     straggler_groups = defaultdict(list)
+    #     for sp, cl in temp_clusters.items():
+    #         if cluster_counts[cl] < 4:
+    #             if threshold >= 0.53:
+    #                 straggler_groups[random_counter].append(sp)
+    #                 random_counter += 1
+    #             else:
+    #                 prev_cl = previous_clusters.get(sp)
+    #                 straggler_groups[prev_cl].append(sp)
 
-        # Step 4: Finalize mid-size clusters
-        for cl, count in cluster_counts.items():
-            if 4 <= count <= 400:
-                cluster_members = [sp for sp, cluster in temp_clusters.items() if cluster == cl]
-                for sp in cluster_members:
-                    final_clusters[sp] = cluster_id_counter
-                cluster_id_counter += 1
+    #     for group in straggler_groups.values():
+    #         for sp in group:
+    #             final_clusters[sp] = cluster_id_counter
+    #         cluster_id_counter += 1
 
-        # Step 5: Identify large clusters for next round
-        large_clusters = [cl for cl, count in cluster_counts.items() if count > 400]
-        if not large_clusters or threshold <= 0:
-            # Finalize any remaining unassigned species
-            for sp, cl in temp_clusters.items():
-                if sp not in final_clusters:
-                    final_clusters[sp] = cluster_id_counter
-            keep_clustering = False
-        else:
-            # Save current cluster assignments for straggler ancestry
-            previous_clusters = temp_clusters.copy()
-            threshold -= 0.05
-        logging.info(f"Current threshold: {int(threshold)}, finalised clusters: \n {final_clusters} \n")
+    #     # Step 4: Finalize mid-size clusters
+    #     for cl, count in cluster_counts.items():
+    #         if 4 <= count <= 400:
+    #             cluster_members = [sp for sp, cluster in temp_clusters.items() if cluster == cl]
+    #             for sp in cluster_members:
+    #                 final_clusters[sp] = cluster_id_counter
+    #             cluster_id_counter += 1
 
-    # Build reverse mapping: cluster_id -> list of species
-    cluster_dict = defaultdict(list)
-    for species, cluster in final_clusters.items():
-        cluster_dict[cluster].append(species)
+    #     # Step 5: Identify large clusters for next round
+    #     large_clusters = [cl for cl, count in cluster_counts.items() if count > 400]
+    #     if not large_clusters or threshold <= 0:
+    #         # Finalize any remaining unassigned species
+    #         for sp, cl in temp_clusters.items():
+    #             if sp not in final_clusters:
+    #                 final_clusters[sp] = cluster_id_counter
+    #         keep_clustering = False
+    #     else:
+    #         # Save current cluster assignments for straggler ancestry
+    #         previous_clusters = temp_clusters.copy()
+    #         threshold -= 0.05
+    #     logging.info(f"Current threshold: {int(threshold)}, finalised clusters: \n {final_clusters} \n")
+
+    # # Build reverse mapping: cluster_id -> list of species
+    # cluster_dict = defaultdict(list)
+    # for species, cluster in final_clusters.items():
+    #     cluster_dict[cluster].append(species)
 
     # Write the clusters to a file (one cluster per line, cluster ID is column 1, species ID is column 2)
     logging.info("Writing the clusters to file...")
