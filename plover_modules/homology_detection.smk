@@ -258,7 +258,7 @@ rule intermediary_check_refined:
 
 rule concatenate_refined_hmms:
     input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmm.done"
+        ancient(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmm.done")
     output:
         concat_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/concat.done")
     params:
@@ -270,7 +270,7 @@ rule concatenate_refined_hmms:
 
 rule consensus_refined:
     input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/concat.done"
+        ancient(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/concat.done")
     output:
         done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.done")
     conda:
