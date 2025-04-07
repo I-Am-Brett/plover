@@ -56,8 +56,9 @@ rule cluster_sister_species:
         mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
     params:
         sister_species = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/all_clusters.csv',
+        threshold_analysis = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/threshold_analysis.csv',
         og_matrix = f'{output_directory}/frankenstein/'+'{disjoint_set}/matrices/original.csv',
-        similarity_threshold = 0.6,
+        similarity_threshold = 1,
         jaccard_output = f'{output_directory}/frankenstein/'+'{disjoint_set}/matrices/jaccard.csv',
         reps_output = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/reps.csv',
         master_tree_species = f'{output_directory}/frankenstein/'+'{disjoint_set}/master_tree_species.txt',
@@ -67,7 +68,7 @@ rule cluster_sister_species:
     shell:
         """
         mkdir -p {output_directory}/frankenstein/{wildcards.disjoint_set}/sister_species
-        pypy {get_sister_species_py} --genomes {input} --threads {threads} --output {params.sister_species} --matrix {params.og_matrix} --threshold {params.similarity_threshold} --jaccard {params.jaccard_output} --reps {params.reps_output} --master-tree {params.master_tree_species} &> {log}
+        pypy {get_sister_species_py} --genomes {input} --threads {threads} --output-clusters {params.sister_species} --output-thresholds {params.threshold_analysis} --matrix {params.og_matrix} --jaccard {params.jaccard_output} --reps {params.reps_output} --master-tree {params.master_tree_species} &> {log}
         """
 
 rule prepare_gene_trees_master:
