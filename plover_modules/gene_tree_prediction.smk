@@ -68,7 +68,7 @@ rule gene_trees_iqtree:
         f"{snakemake_envs}/gene_trees.yml"
     threads: 1
     resources:
-        mem_mb = 12000,
+        mem_mb = 32000,
     log:
         f'{output_directory}/'+'logs/8_gene_trees/{chunk}'
     benchmark:
