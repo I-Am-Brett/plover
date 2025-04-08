@@ -126,6 +126,7 @@ def readfq(fp): # this is a generator function
                 yield name, seq, None # yield a fasta record instead
                 break
 
+
 def create_chunks(chunks_dir, clusters_dir, size_threshold):
     # Get the size of each cluster file
     file_sizes = {}
@@ -158,6 +159,14 @@ def create_chunks(chunks_dir, clusters_dir, size_threshold):
             for f in chunk_files:
                 out.write(f"{f}\n")
 
+def load_reference_clusters(map_path):
+    df = pl.read_csv(map_path, separator='\t', has_header=False)
+    df.columns = ['cluster_id', 'gene']
+    cluster_map = defaultdict(set)
+    for cluster_id, gene in zip(df['cluster_id'], df['gene']):
+        cluster_map[cluster_id].add(gene)
+    return {frozenset(genes): cluster_id for cluster_id, genes in cluster_map.items()}
+
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
     parent_parser.add_argument('--clusters', help='mmseqs cluster fastaish file', required=True)
@@ -166,6 +175,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--multi-copy', help='whether to include multiple-copy genes or discard them (True / False)', required=True)
     parent_parser.add_argument('--step', help='Which step in the homology detection process are we', required=True)
     parent_parser.add_argument('--map', help='Mapping file to link clusters to genes', required=False)
+    parent_parser.add_argument('--plm-map2', help='Mapping file to specifically link mmseqs2 clusters to genes (plm step only)', required=False)
     args = parent_parser.parse_args()
 
     logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
@@ -202,14 +212,47 @@ if __name__ == '__main__':
         for name, seq, qual in readfq(f):
             name_to_seq[name] = seq
 
-    # Write out the proteome to cluster files
+    ###################
+    # Potential symlink ####
+    ##################
+    # Load reference clusters for deduplication
+    mmseqs_clusters = {}
+    hmm_clusters = {}
+    if args.step in ("hmm", "plm"):
+        mmseqs_clusters = load_reference_clusters(args.map if args.step == "hmm" else args.plm_map2)
+    if args.step == "plm":
+        hmm_clusters = load_reference_clusters(args.map)
+
     logging.info("Writing out clusters")
     for cluster_key in tqdm(ok_clusters, desc="Writing out clusters"):
-        with open(os.path.join(clusters_dir, str(cluster_key) + '.faa'), 'w') as out:
-            for gene in clusters_dict[cluster_key]:
-                out.write('>' + gene + '\n' + name_to_seq[gene] + '\n')
+        gene_set = frozenset(clusters_dict[cluster_key])
 
-    logging.info("Written the proteome to cluster files")
+        if args.step == "hmm" and gene_set in mmseqs_clusters:
+            src = os.path.join(args.output_directory, "3.1_original_clusters", "hmms", f"{mmseqs_clusters[gene_set]}.hmm")
+            target = os.path.join(args.output_directory, "3.2_refined_clusters", "hmms", f"{cluster_key}.hmm")
+            os.makedirs(os.path.dirname(target), exist_ok=True)
+            if not os.path.exists(target):
+                os.symlink(os.path.abspath(src), target)
+            continue
+
+        if args.step == "plm":
+            if gene_set in hmm_clusters:
+                src = os.path.join(args.output_directory, "3.2_refined_clusters", "clusters", f"{hmm_clusters[gene_set]}.faa")
+            elif gene_set in mmseqs_clusters:
+                src = os.path.join(args.output_directory, "3.1_original_clusters", "clusters", f"{mmseqs_clusters[gene_set]}.faa")
+            else:
+                src = None
+
+            if src:
+                target = os.path.join(clusters_dir, f"{cluster_key}.faa")
+                os.makedirs(os.path.dirname(target), exist_ok=True)
+                if not os.path.exists(target):
+                    os.symlink(os.path.abspath(src), target)
+                continue
+
+        with open(os.path.join(clusters_dir, f"{cluster_key}.faa"), 'w') as out:
+            for gene in clusters_dict[cluster_key]:
+                out.write(f'>{gene}\n{name_to_seq[gene]}\n')
 
     if args.step == "initial" or args.step == "hmm":
         logging.info("Creating chunks")
