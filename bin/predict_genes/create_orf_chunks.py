@@ -20,7 +20,6 @@ def create_orf_chunks_func(input, output, chunk_size):
 
     # Create output directory
     os.makedirs(output, exist_ok=True)
-    os.makedirs(os.path.join(output, 'nucleotides'), exist_ok=True)
     os.makedirs(os.path.join(output, 'proteins'), exist_ok=True)
     actual_output_folder = os.path.join(output, 'chunks')
     os.makedirs(actual_output_folder, exist_ok=True)
@@ -47,4 +46,4 @@ if __name__ == '__main__':
     parser.add_argument('--output', type=str, required=True, help='Output directory')
     args = parser.parse_args()
 
-    create_orf_chunks_func(args.input, args.output, 15)
+    create_orf_chunks_func(args.input, args.output, 1)

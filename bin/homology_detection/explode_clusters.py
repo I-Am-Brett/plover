@@ -213,6 +213,6 @@ if __name__ == '__main__':
 
     if args.step == "initial" or args.step == "hmm":
         logging.info("Creating chunks")
-        create_chunks(chunks_dir, clusters_dir, 5e5)
+        create_chunks(chunks_dir, clusters_dir, 1e5)
 
     logging.info("Finished!")
