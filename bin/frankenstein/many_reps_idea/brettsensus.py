@@ -13,12 +13,116 @@ from collections import defaultdict
 from tqdm import tqdm
 import ete3
 
+#Get the MRCAs of the clusters in the tree.
+def get_mrcas(tree, rep_dict, sister_species_dict):
+    # Get the leaf names
+    leaf_names = [leaf.name for leaf in tree.get_leaves()]
+    # Search for 'GCA017484205' in the tree
+    
+    # Get a list of all clade names
+    clade_names = []
+    for node in tree.traverse():
+        if not node.is_leaf():
+            clade_names.append(node.name)
+    
+    # Loop through each reps cluster and identify the species in the cluster, in the tree
+    # For each cluster, identify the MRCA and save the MRCA clade to a dictionary
+    mrca_dict = defaultdict(list)
+    for cluster in tqdm(rep_dict.keys(), desc="Finding MRCA"):
+        # Get the species in the cluster
+        cluster_species = sister_species_dict[cluster]
+        # Get the leaves in the tree that are in the cluster
+        cluster_leaves = [leaf for leaf in leaf_names if leaf in cluster_species]
+        # Get the MRCA of the cluster leaves
+        if len(cluster_leaves) == 1:
+            # If there is only one leaf, use that leaf as the MRCA
+            mrca = tree.search_nodes(name=cluster_leaves[0])[0]
+        else:
+            # If there are multiple leaves, get the MRCA of the leaves
+            mrca = tree.get_common_ancestor(cluster_leaves)
+        # Save the MRCA clade to the dictionary
+        mrca_dict[cluster] = mrca.name
+    return mrca_dict, leaf_names, clade_names
+
+# Get the descendants of the MRCAs
+def get_descendants(tree, mrca_dict, leaf_names):
+    # Loop through each MRCA and identify its descendants
+    mrca_descendants = defaultdict(list)
+    for cluster in tqdm(mrca_dict.keys(), desc="Finding descendants"):
+        # Get the MRCA clade
+        mrca_clade = mrca_dict[cluster]
+        # Get the leaves in the tree that are in the MRCA clade
+        mrca_node = tree.search_nodes(name=mrca_clade)[0]
+        descendants = mrca_node.get_descendants()
+        descendants = [descendant.name for descendant in descendants]
+        # Save the descendants to the dictionary
+        mrca_descendants[cluster] = descendants
+    
+    return mrca_descendants
+
+# Count all descendants of the MRCAs (including the sister species the reps represent)
+def get_descendant_counts(mrca_descendants, leaf_names, sister_species, sister_species_dict):
+    mrca_descendant_counts = defaultdict(int)
+    for cluster in tqdm(mrca_descendants.keys(), desc="Counting species"):
+        descendant_sp = set()
+        for descendant in mrca_descendants[cluster]:
+            if descendant in leaf_names:
+                # Need to go from the species name to the cluster name
+                descendant_cluster = sister_species[sister_species['species'] == descendant]['cluster'].values[0]
+                descendant_sp.update(sister_species_dict[descendant_cluster])
+        mrca_descendant_counts[cluster] = len(descendant_sp)
+    return mrca_descendant_counts
+
+# Remove reps that are too far separated from the inter-similar rep in the tree
+def identify_and_remove_wom_reps(tree, reps_dict, mrca_descendant_counts, offending_mrcas, leaf_names):
+    worst_offending_mrca = max(offending_mrcas, key=lambda x: mrca_descendant_counts[x])
+    wom_reps = reps_dict[worst_offending_mrca][1], reps_dict[worst_offending_mrca][2]
+    wom_reps_leaves = []
+    for leaf in leaf_names:
+        if leaf in wom_reps:
+            wom_reps_leaves.append(leaf)
+    leaves_to_keep = [leaf for leaf in leaf_names if leaf not in wom_reps_leaves]
+    tree.prune(leaves_to_keep)
+    return tree
+
+# Make sure the reps aren't too separated + do basic descendant counting + get leaf names
+def prepare_tree(tree, reps_dict, sister_species_dict, sister_species):
+    tree_prepared = False
+    first_turn = True
+
+    while not tree_prepared:
+
+        if not first_turn:
+            mrca_descendant_counts = get_descendant_counts(mrca_descendants, leaf_names, sister_species, sister_species_dict)
+            offending_mrcas = [mrca for mrca in mrca_descendant_counts.keys() if mrca_descendant_counts[mrca] > args.maximum]
+            # Get the cluster names of the offending MRCAs
+            offending_clusters = [cluster for cluster in mrca_descendant_counts.keys() if mrca_descendant_counts[cluster] > args.maximum]
+            # Get the cluster with the highest number of descendants
+            #print(mrca_descendant_counts)
+
+            #print(f"Offending clusters: {offending_clusters}")
+            if len(offending_mrcas) == 0:
+                tree_prepared = True
+                # Save the tree to file (f"{args.output}_tree.nwk")
+                tree.write(format=1, outfile=f"{args.output_tree}.nwk")
+            else:
+                print(f"Identified {len(offending_mrcas)} clusters that are too separated.")
+                tree = identify_and_remove_wom_reps(tree, reps_dict, mrca_descendant_counts, offending_mrcas, leaf_names)
+        else:
+            first_turn = False
+
+        mrca_dict, leaf_names, clade_names = get_mrcas(tree, reps_dict, sister_species_dict)
+        mrca_descendants = get_descendants(tree, mrca_dict, leaf_names)
+
+    return tree, mrca_dict, leaf_names, clade_names, mrca_descendants
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Identify functional groups within the master tree.')
     parser.add_argument('--sisters', type=str, help='Path to the sister species TSV.')
     parser.add_argument('--master', type=str, help='Path to the master tree.')
     parser.add_argument('--reps', type=str, help='Path to the board members file.')
-    parser.add_argument('--output', type=str, help='Path to the output directory.')
+    parser.add_argument('--output-clades', type=str, help='Path to the output directory.')
+    parser.add_argument('--output-tree', type=str, help='Path to the output tree.')
     parser.add_argument('--maximum', type=int, help='Maximum number of species per group.')
     args = parser.parse_args()
 
@@ -44,35 +148,8 @@ if __name__ == '__main__':
     ###################################################
     # Read the master file
     master_tree = ete3.Tree(args.master, format=1)
-    # Get the leaf names
-    leaf_names = [leaf.name for leaf in master_tree.get_leaves()]
-
-    # Get a list of all clade names
-    clade_names = []
-    for node in master_tree.traverse():
-        if not node.is_leaf():
-            clade_names.append(node.name)
-    
-    # Loop through each reps cluster and identify the species in the cluster, in the tree
-    # For each cluster, identify the MRCA and save the MRCA clade to a dictionary
-    mrca_dict = defaultdict(list)
-    for cluster in tqdm(reps_dict.keys(), desc="Finding MRCA"):
-        # Get the species in the cluster
-        cluster_species = sister_species_dict[cluster]
-        # Get the leaves in the tree that are in the cluster
-        cluster_leaves = [leaf for leaf in leaf_names if leaf in cluster_species]
-        # Get the MRCA of the cluster leaves
-        mrca = master_tree.get_common_ancestor(cluster_leaves)
-        # Save the MRCA clade to the dictionary
-        mrca_dict[cluster] = mrca.name
-
-    # Identify all the descendants of each MRCA
-    mrca_descendants = defaultdict(list)
-    for cluster in tqdm(mrca_dict.keys(), desc="Finding descendants"):
-        mrca = master_tree.search_nodes(name=mrca_dict[cluster])[0]
-        descendants = mrca.get_descendants()
-        descendants = [descendant.name for descendant in descendants]
-        mrca_descendants[cluster] = descendants
+    # Ensure the tree is prepared for brettsensus
+    master_tree, mrca_dict, leaf_names, clade_names, mrca_descendants = prepare_tree(master_tree, reps_dict, sister_species_dict, sister_species)
 
     # Remove MRCAs that are descendants of other MRCAs
     to_remove = []
@@ -102,6 +179,7 @@ if __name__ == '__main__':
             if clade != mrca_dict[cluster]:
                 if clade in mrca_descendants[cluster]:
                     to_remove.append(clade)
+    to_remove = list(set(to_remove))
     for clade in to_remove:
         clade_descendants.pop(clade)
         clade_names.remove(clade)
@@ -143,7 +221,7 @@ if __name__ == '__main__':
     print(chosen_clades)
     
     # Write the clades to a file
-    with open(os.path.join(args.output), 'w') as clades_file:
+    with open(os.path.join(args.output_clades), 'w') as clades_file:
         for clade in chosen_clades.keys():
             for species in chosen_clades[clade]:
                 clades_file.write(f"{clade},{species}\n")

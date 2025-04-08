@@ -127,14 +127,17 @@ rule brettsensus:
         runtime = "1d",
         mem_mb = 50000,
     params:
-        maximum_sp = 700,
+        maximum_sp = 1200,
         sister_species = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/all_clusters.csv',
         reps = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/reps.csv',
         speciesrax_tree = f'{output_directory}/frankenstein/'+'{disjoint_set}/speciesrax/master/species_trees/inferred_species_tree.newick',
-        output = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/refined_clades.csv',
+        output_clades = f'{output_directory}/frankenstein/'+'{disjoint_set}/sister_species/refined_clades.csv',
+        output_tree = f'{output_directory}/frankenstein/'+'{disjoint_set}/master.tree',
+    log:
+        f'{output_directory}/logs/frankenstein/'+'{disjoint_set}/brettsensus.log',
     shell:
         """
-        pypy {brettsensus_py} --maximum {params.maximum_sp} --sisters {params.sister_species} --reps {params.reps} --master {params.speciesrax_tree} --output {params.output}
+        pypy {brettsensus_py} --maximum {params.maximum_sp} --sisters {params.sister_species} --reps {params.reps} --master {params.speciesrax_tree} --output-clades {params.output_clades} --output-tree {params.output_tree} &> {log}
         """
 
 checkpoint prepare_gene_trees:
@@ -205,9 +208,10 @@ rule frankenstein:
     params:
         output_file = f'{output_directory}/frankenstein/'+'{disjoint_set}/final_tree.tree',
         speciesrax_folder = f'{output_directory}/frankenstein/'+'{disjoint_set}/speciesrax/',
+        master_tree = f'{output_directory}/frankenstein/'+'{disjoint_set}/master.tree',
     shell:
         """
-        pypy {frankenstein_py} --input {params.speciesrax_folder} --output {params.output_file}
+        pypy {frankenstein_py} --input {params.speciesrax_folder} --master {params.master_tree} --output {params.output_file}
         """
 
 rule cluster_done:
