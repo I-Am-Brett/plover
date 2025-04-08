@@ -100,7 +100,7 @@ rule gene_trees_fasttree:
         f"{snakemake_envs}/gene_trees.yml"
     threads: 1
     resources:
-        mem_mb = 12000,
+        mem_mb = 240000,
     log:
         f'{output_directory}/'+'logs/8_gene_trees/{chunk}'
     benchmark:
