@@ -3,6 +3,8 @@ from snakemake.workflow import workflow
 import os
 import glob
 
+##### TODO: ADD OUGROUP TO CONFIG AND ALLOW FOR, "IF OUTGROUP: OUTGROUP_CMD = F"--OUTGROUP {OUTGROUP}"
+
 prepare_genome_list_py = '/home/n10461116/git/plover/bin/frankenstein/prepare_genome_list.py'
 get_sister_species_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/cluster_sister_sps_and_elect_reps.py'
 brettsensus_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/brettsensus.py'
@@ -10,6 +12,11 @@ prepare_gene_trees_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_i
 frankenstein_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/frankenstein.py'
 output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Bacilli_confirmation')
 # output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Gammaproteobacteria_confirmation')
+outgroup = ''GCF000510645"
+if outgroup:
+    outgroup_cmd = f"--outgroup {outgroup}"
+else:
+    outgroup_cmd = ''
 
 rule all:
     input:
@@ -137,7 +144,7 @@ rule brettsensus:
         f'{output_directory}/logs/frankenstein/'+'{disjoint_set}/brettsensus.log',
     shell:
         """
-        pypy {brettsensus_py} --maximum {params.maximum_sp} --sisters {params.sister_species} --reps {params.reps} --master {params.speciesrax_tree} --output-clades {params.output_clades} --output-tree {params.output_tree} &> {log}
+        pypy {brettsensus_py} --maximum {params.maximum_sp} --sisters {params.sister_species} --reps {params.reps} --master {params.speciesrax_tree} --output-clades {params.output_clades} --output-tree {params.output_tree} {outgroup_cmd} &> {log}
         """
 
 checkpoint prepare_gene_trees:
@@ -208,10 +215,12 @@ rule frankenstein:
     params:
         output_file = f'{output_directory}/frankenstein/'+'{disjoint_set}/final_tree.tree',
         speciesrax_folder = f'{output_directory}/frankenstein/'+'{disjoint_set}/speciesrax/',
-        master_tree = f'{output_directory}/frankenstein/'+'{disjoint_set}/master.tree',
+        master_tree = f'{output_directory}/frankenstein/'+'{disjoint_set}/master.tree.nwk',
+    log:
+        f'{output_directory}/logs/frankenstein/'+'{disjoint_set}/frankenstein.log',
     shell:
         """
-        pypy {frankenstein_py} --input {params.speciesrax_folder} --master {params.master_tree} --output {params.output_file}
+        pypy {frankenstein_py} --input {params.speciesrax_folder} --master {params.master_tree} --output {params.output_file} &> {log}
         """
 
 rule cluster_done:

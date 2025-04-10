@@ -14,7 +14,7 @@ from tqdm import tqdm
 import ete3
 
 #Get the MRCAs of the clusters in the tree.
-def get_mrcas(tree, rep_dict, sister_species_dict):
+def get_mrcas(tree, clusters_to_check, sister_species_dict):
     # Get the leaf names
     leaf_names = [leaf.name for leaf in tree.get_leaves()]
     # Search for 'GCA017484205' in the tree
@@ -28,7 +28,7 @@ def get_mrcas(tree, rep_dict, sister_species_dict):
     # Loop through each reps cluster and identify the species in the cluster, in the tree
     # For each cluster, identify the MRCA and save the MRCA clade to a dictionary
     mrca_dict = defaultdict(list)
-    for cluster in tqdm(rep_dict.keys(), desc="Finding MRCA"):
+    for cluster in tqdm(clusters_to_check.keys(), desc="Finding MRCA"):
         # Get the species in the cluster
         cluster_species = sister_species_dict[cluster]
         # Get the leaves in the tree that are in the cluster
@@ -89,6 +89,7 @@ def identify_and_remove_wom_reps(tree, reps_dict, mrca_descendant_counts, offend
 def prepare_tree(tree, reps_dict, sister_species_dict, sister_species):
     tree_prepared = False
     first_turn = True
+    clusters_to_check = {cluster: reps_dict[cluster] for cluster in reps_dict.keys()}
 
     while not tree_prepared:
 
@@ -104,14 +105,19 @@ def prepare_tree(tree, reps_dict, sister_species_dict, sister_species):
             if len(offending_mrcas) == 0:
                 tree_prepared = True
                 # Save the tree to file (f"{args.output}_tree.nwk")
-                tree.write(format=1, outfile=f"{args.output_tree}.nwk")
+                tree.write(format=1, outfile=f"{args.output_tree}.fake.nwk")
+                clusters_to_check = {cluster: reps_dict[cluster] for cluster in reps_dict.keys()} # Reset to all the clusters for final clade count steps.
             else:
                 print(f"Identified {len(offending_mrcas)} clusters that are too separated.")
                 tree = identify_and_remove_wom_reps(tree, reps_dict, mrca_descendant_counts, offending_mrcas, leaf_names)
+                # Make clusters to check just the offending clusters, minus the worst offending cluster (which has been dealt with)
+                worst_offending_cluster = max(offending_clusters, key=lambda x: mrca_descendant_counts[x])
+                print(f"Removing {worst_offending_cluster} from the tree.")
+                clusters_to_check = {cluster: reps_dict[cluster] for cluster in offending_clusters if cluster != worst_offending_cluster}
         else:
             first_turn = False
 
-        mrca_dict, leaf_names, clade_names = get_mrcas(tree, reps_dict, sister_species_dict)
+        mrca_dict, leaf_names, clade_names = get_mrcas(tree, clusters_to_check, sister_species_dict)
         mrca_descendants = get_descendants(tree, mrca_dict, leaf_names)
 
     return tree, mrca_dict, leaf_names, clade_names, mrca_descendants
@@ -124,6 +130,7 @@ if __name__ == '__main__':
     parser.add_argument('--output-clades', type=str, help='Path to the output directory.')
     parser.add_argument('--output-tree', type=str, help='Path to the output tree.')
     parser.add_argument('--maximum', type=int, help='Maximum number of species per group.')
+    parser.add_argument('--outgroup', type=str, help='Name of the outgroup species.')
     args = parser.parse_args()
 
     # Read in the sister species file
@@ -148,6 +155,11 @@ if __name__ == '__main__':
     ###################################################
     # Read the master file
     master_tree = ete3.Tree(args.master, format=1)
+    # If the outgroup is specified, set it as the outgroup
+    if args.outgroup:
+        master_tree.set_outgroup(master_tree.search_nodes(name=args.outgroup)[0])
+        # Save the new tree to {args.output_tree}_new_rooted.nwk
+        master_tree.write(format=1, outfile=f"{args.output_tree}.fake_new_rooted.nwk")
     # Ensure the tree is prepared for brettsensus
     master_tree, mrca_dict, leaf_names, clade_names, mrca_descendants = prepare_tree(master_tree, reps_dict, sister_species_dict, sister_species)
 
@@ -221,7 +233,7 @@ if __name__ == '__main__':
     print(chosen_clades)
     
     # Write the clades to a file
-    with open(os.path.join(args.output_clades), 'w') as clades_file:
+    with open(os.path.join(f"{args.output_clades}.fake"), 'w') as clades_file:
         for clade in chosen_clades.keys():
             for species in chosen_clades[clade]:
                 clades_file.write(f"{clade},{species}\n")
