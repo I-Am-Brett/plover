@@ -134,6 +134,9 @@ rule refine_gene_tree_folder:
         f'{output_directory}/done/8_all_gene_trees_done.done'
     output:
         touch(f'{output_directory}/done/8_gene_trees_refined.done')
+    resources:
+        mem_mb = 20000,
+    threads: 1,
     shell:
         """
         tar --exclude='*.contree' --exclude='gene_tree_support.tar.gz' -czvf {output_directory}/8_gene_trees/gene_tree_support.tar.gz {output_directory}/8_gene_trees && \

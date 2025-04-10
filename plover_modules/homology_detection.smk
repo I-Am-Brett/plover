@@ -51,9 +51,9 @@ rule initial_clusters:
         input_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/chunks/"+"{cluster_chunk}.txt"
     output:
         aln_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/alignments/"+"{cluster_chunk}.done")
-    threads: 2
+    threads: 20
     resources:
-        mem_mb = 32000, # Very overkill... maybe ?
+        mem_mb = 64000, # Very overkill... maybe ?
         runtime = "2d",
     params:
         output_directory = output_directory,
@@ -72,6 +72,9 @@ rule hmmbuild:
         "bretthmmer"
     params:
         output_directory = output_directory
+    resources:
+        mem_mb = 20000,
+    threads: 1,
     shell:
         """
         mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmms && cat {input.input_chunk} | parallel -j1 'hmmbuild --amino {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmms/{{}}.hmm {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/alignments/{{}}.aln'
@@ -145,7 +148,7 @@ rule hmmsearch:
     params:
         output_directory = output_directory,
         consensus_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_chunks/"+"{hmmsearch_chunk}.fasta",
-        threshold = 1e-40
+        threshold = 1e-80
     threads: 10
     resources:
         mem_mb = 50000,
@@ -263,6 +266,8 @@ rule concatenate_refined_hmms:
         concat_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/concat.done")
     params:
         output_directory = output_directory
+    resources:
+        mem_mb = 50000,
     shell:
         """
         find {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/ -name "*.hmm" -print0 | xargs -0 cat >> {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/concated_hmms.txt
