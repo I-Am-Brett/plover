@@ -195,11 +195,18 @@ if __name__ == '__main__':
         for cluster_id, gene in zip(clusters_file["cluster_id"], clusters_file["gene"]):
             clusters_dict[cluster_id].append(gene)
 
-    # Go through clusters_dict, removing those that contain < 4 members
-    if args.step == "plm":
-        logging.info("Removing clusters with < 4 members")
+    if args.step == "plm" or args.step == "initial":
         cluster_counter = Counter({k: len(v) for k, v in clusters_dict.items()})
-        ok_clusters = [k for k, v in cluster_counter.items() if v >= 4]
+        if args.step == "plm":
+            # Go through clusters_dict, removing those that contain < 4 members
+            logging.info("Removing clusters with < 4 members")
+            ok_clusters = [k for k, v in cluster_counter.items() if v >= 4]
+        elif args.step == "initial":
+            # Remove clusters with > (number of species * 6) members
+            species_count = len(set([gene.split('_')[0] for gene in clusters_dict.values()]))
+            max_size = species_count * 6
+            logging.info(f"Removing clusters with > {max_size} members")
+            ok_clusters = [k for k, v in cluster_counter.items() if v <= max_size]
     else:
         ok_clusters = []
         for cluster_key in clusters_dict.keys():
