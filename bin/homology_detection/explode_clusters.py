@@ -215,9 +215,13 @@ if __name__ == '__main__':
         # Go through clusters_dict, removing those that contain < 4 members
         logging.info("Removing clusters with < 4 members")
         ok_clusters = [k for k, v in cluster_counter.items() if v >= 4]
-    elif args.step == "initial":
+    else:
         # Remove clusters with > (number of species * 6) members
-        species_count = len(set([gene.split('_')[0] for gene in clusters_dict.values()]))
+        species = set()
+        for cluster in clusters_dict.keys():
+            for gene in clusters_dict[cluster]:
+                species.add(gene.split('_')[0])
+        species_count = len(species)
         max_size = species_count * 6
         logging.info(f"Removing clusters with > {max_size} members")
         ok_clusters = [k for k, v in cluster_counter.items() if v <= max_size]
@@ -238,7 +242,11 @@ if __name__ == '__main__':
     if args.step in ("hmm", "plm"):
         mmseqs_clusters = load_reference_clusters(args.map if args.step == "hmm" else args.plm_map2)
     if args.step == "hmm":
-        with open(args.consensus_input) as f:
+        if os.path.exists(args.consensus_input):
+            consensus_input = args.consensus_input
+        else:
+            consensus_input = os.path.join(args.output_directory, "3.1_original_clusters", "hmmsearch_chunks", "consensus.fasta")
+        with open(consensus_input) as f:
             for name, seq, qual in readfq(f):
                 hmm_clusters[name] = seq
     if args.step == "plm":
@@ -256,9 +264,9 @@ if __name__ == '__main__':
             continue
 
         if args.step == "plm":
-            elif gene_set in mmseqs_clusters:
+            if gene_set in mmseqs_clusters:
                 src = os.path.join(args.output_directory, "3.1_original_clusters", "clusters", f"{mmseqs_clusters[gene_set]}.faa")
-            if gene_set in hmm_clusters:
+            elif gene_set in hmm_clusters:
                 src = os.path.join(args.output_directory, "3.2_refined_clusters", "clusters", f"{hmm_clusters[gene_set]}.faa")
             else:
                 src = None
@@ -275,9 +283,11 @@ if __name__ == '__main__':
                 out.write(f'>{gene}\n{name_to_seq[gene]}\n')
     
     if args.step == "hmm" and len(sequences_to_write) > 0:
+        print(sequences_to_write)
         with open(args.consensus_output, 'w') as out:
             for seq in sequences_to_write:
-                out.write(f'>{seq}\n{hmm_clusters[seq]}\n')
+                hmm_name = f"{seq}-consensus"
+                out.write(f'>{hmm_name}\n{hmm_clusters[hmm_name]}\n')
 
     if args.step == "initial" or args.step == "hmm":
         logging.info("Creating chunks")

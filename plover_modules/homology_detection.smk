@@ -218,12 +218,14 @@ checkpoint explode_new_clusters:
         output_directory = output_directory,
         consensus_input = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/consensus.txt",
         consensus_output = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.txt",
+    log: 
+        f"{output_directory}/" + "logs/3_all_shared_genes_seqs/explode_new_clusters.log"
     shell:
-        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step hmm --map {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv --consensus-input {params.consensus_input} --consensus-output {params.consensus_output}"
+        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step hmm --map {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv --consensus-input {params.consensus_input} --consensus-output {params.consensus_output} &> {log}"
 
 def prepare_for_plms(wildcards):
     checkpoint_output = checkpoints.explode_new_clusters.get(**wildcards).output[0]
-    refined_cluster_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/"+"{refined_cluster_chunk}.done", refined_cluster_chunk = glob_wildcards(os.path.join(checkpoint_output, "{refined_cluster_chunk}.txt")).refined_cluster_chunk)
+    refined_cluster_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/"+"{refined_cluster_chunk}.done", refined_cluster_chunk = glob_wildcards(os.path.join(checkpoint_output, "{refined_cluster_chunk}.txt")).refined_cluster_chunk)
     return [refined_cluster_chunk for refined_cluster_chunk in refined_cluster_chunks]
 
 rule refined_famsa:
@@ -259,39 +261,43 @@ rule refined_hmmbuild:
         mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms && cat {input.refined_cluster_chunk} | parallel -j1 'hmmbuild --amino {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/{{}}.aln'
         """
 
-rule intermediary_check_refined:
+rule run_many_consensus_refined:
     input:
-        prepare_for_plms
+        refined_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/"+"{refined_cluster_chunk}.done",
+        refined_cluster_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/chunks/"+"{refined_cluster_chunk}.txt",
     output:
-        touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmm.done")
-
-rule concatenate_refined_hmms:
-    input:
-        ancient(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmm.done")
-    output:
-        concat_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/concat.done")
+        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/"+"{refined_cluster_chunk}.done")
+    conda:
+        "bretthmmer"
     params:
         output_directory = output_directory
     resources:
         mem_mb = 50000,
     shell:
         """
-        find {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/ -name "*.hmm" -print0 | xargs -0 cat >> {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/concated_hmms.txt
+        mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses && cat {input.refined_cluster_chunk} | parallel -j1 'hmmemit -c /home/n10461116/work/Brett/4_PositiveControls/Viruses/varidnaviria/output3/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm >> {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/{{}}.consensus.txt'
         """
 
-#TODO: Don't need to run concatenate again. New thing: copy the preexisting consensus file. and delete any sequences that are from clusters which HAVE changed. Then, rather than running hmmemit on the whole concatenated hmm profiles, run it many times on the individual hmm profiles (which are from clusters which HAVE changed) and append the results to the new consensus file (make sure we append NOT overwrite). This will be much faster and more efficient.
-rule consensus_refined:
+rule intermediary_check_refined:
     input:
-        ancient(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/concat.done")
+        prepare_for_plms
+    output:
+        touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/mini_consensus.done")
+
+rule combine_consensus_refined:
+    input:
+        ancient(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/mini_consensus.done")
     output:
         done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.done")
     conda:
         "bretthmmer"
     params:
-        output_directory = output_directory
+        output_directory = output_directory,
+        consensus_folder = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses",
+        true_consensus = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.txt",
     shell:
         """
-        hmmemit -c {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/concated_hmms.txt > {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.txt
+        find {params.consensus_folder} -type f -print0 -name "*.consensus.txt" | xargs -0 cat >> {params.true_consensus}
         """
 
 rule plm_cluster:
