@@ -85,7 +85,9 @@ rule gene_trees_iqtree:
                 if [[ $(grep -c "^>" {params.output_directory}/7_alignment_trimming/{{}}.bmge) -lt 4 ]]; then
                     echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge has fewer than 4 sequences. Skipping..." &> {log}_{{}}.log
                 else
-                    iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge --redo -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}_{{}}.log
+                    if [[ ! -f {params.output_directory}/8_gene_trees/{{}}.contree ]]; then
+                        iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}_{{}}.log
+                    fi
                 fi
             fi
         '

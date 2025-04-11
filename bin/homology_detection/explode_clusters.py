@@ -188,6 +188,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--multi-copy', help='whether to include multiple-copy genes or discard them (True / False)', required=True)
     parent_parser.add_argument('--step', help='Which step in the homology detection process are we', required=True)
     parent_parser.add_argument('--map', help='Mapping file to link clusters to genes', required=False)
+    parent_parser.add_argument('--plm-map1', help='Mapping file to specifically link plm clusters to genes (plm step only)', required=False)
     parent_parser.add_argument('--plm-map2', help='Mapping file to specifically link mmseqs2 clusters to genes (plm step only)', required=False)
     parent_parser.add_argument('--consensus-input', help='mmseqs2hmm consensus sequence file', required=False)
     parent_parser.add_argument('--consensus-output', help='hmm2plm consensus sequence file', required=False)
@@ -240,7 +241,7 @@ if __name__ == '__main__':
     mmseqs_clusters = {}
     hmm_clusters = {}
     if args.step in ("hmm", "plm"):
-        mmseqs_clusters = load_reference_clusters(args.map if args.step == "hmm" else args.plm_map2)
+        mmseqs_clusters = load_reference_clusters(args.map if args.step == "hmm" else args.plm_map1)
     if args.step == "hmm":
         if os.path.exists(args.consensus_input):
             consensus_input = args.consensus_input

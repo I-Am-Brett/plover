@@ -46,7 +46,8 @@ def write_fasta(output_file, clustered_species_dict):
     with open(output_file, "w") as f:
         for species, sequences in clustered_species_dict.items():
             for gene, seq in sequences:
-                f.write(f">{species}_{gene}\n{seq}\n")
+                if len(seq) > 0:
+                    f.write(f">{species}_{gene}\n{seq}\n")
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Filter overlapping ORFs from a FASTA file.")

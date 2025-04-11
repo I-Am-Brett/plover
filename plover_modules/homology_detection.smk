@@ -361,5 +361,7 @@ rule explode_final_clusters:
         mem_mb = 350000
     params:
         output_directory = output_directory
+    log:
+        f"{output_directory}/" + "logs/3_all_shared_genes_seqs/explode_final_clusters.log"
     shell:
-        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step plm --map {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmm_to_genes.tsv --plm-map2 {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv --plm-map1 {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv" 
+        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step plm --map {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmm_to_genes.tsv --plm-map2 {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv --plm-map1 {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv &> {log}" 
