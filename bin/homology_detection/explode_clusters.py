@@ -62,7 +62,7 @@ def create_clusters_file(clusters_file, output_directory, step, map_file):
     logging.info("Creating dictionary of cluster_id --> genes")
     # Create a dictionary of cluster_id -> subclusters
     original_clusters_dict = defaultdict(list)
-    for cluster_id, cluster in enumerate(clusters):
+    for cluster_id, cluster in enumerate(tqdm(clusters), desc="Creating clusters dictionary"):
         for subcluster in cluster:
             original_clusters_dict[cluster_id].append(subcluster)
     
@@ -74,7 +74,7 @@ def create_clusters_file(clusters_file, output_directory, step, map_file):
 
     # Create a dictionary of cluster_id -> genes (using the mapping file to connect subclusters to genes)
     clusters_dict = defaultdict(list)
-    for cluster_id, subcluster, in original_clusters_dict.items():
+    for cluster_id, subcluster, in tqdm(original_clusters_dict.items(), desc="Mapping from current clusters dictionary to OG mmseqs2 clusters"):
         if step == "hmm":
             genes = mapping_df.filter(pl.col('subcluster_id').is_in(subcluster))['gene'].to_list()
         elif step == "plm":
@@ -88,12 +88,12 @@ def create_clusters_file(clusters_file, output_directory, step, map_file):
     all_genes = set(mapping_df['gene'].to_list())
     # Create a set of all genes in the clusters_dict
     all_cluster_genes = set()
-    for cluster_id, genes in clusters_dict.items():
+    for cluster_id, genes in tqdm(clusters_dict.items(), desc = "Identifying all genes in clusters_dict"):
         all_cluster_genes.update(genes)
     # Find the genes that are in the mapping file but not in the clusters_dict
     missing_genes = all_genes - all_cluster_genes
     # Create a new cluster for each missing gene
-    for gene in missing_genes:
+    for gene in tqdm(missing_genes, desc = "Adding missing genes to clusters_dict"):
         clusters_dict[len(clusters_dict)].append(gene)
     
     logging.info("Writing out the new clusters mapping")
