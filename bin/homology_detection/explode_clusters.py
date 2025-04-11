@@ -62,7 +62,7 @@ def create_clusters_file(clusters_file, output_directory, step, map_file):
     logging.info("Creating dictionary of cluster_id --> genes")
     # Create a dictionary of cluster_id -> subclusters
     original_clusters_dict = defaultdict(list)
-    for cluster_id, cluster in enumerate(tqdm(clusters), desc="Creating clusters dictionary"):
+    for cluster_id, cluster in enumerate(tqdm(clusters, desc="Creating clusters dictionary")):
         for subcluster in cluster:
             original_clusters_dict[cluster_id].append(subcluster)
     
