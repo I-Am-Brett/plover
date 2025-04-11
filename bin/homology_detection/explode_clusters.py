@@ -83,6 +83,19 @@ def create_clusters_file(clusters_file, output_directory, step, map_file):
         
         clusters_dict[cluster_id].extend(genes)
     
+    # From the initial step to the hmm step, we might accidentally lose some "singletons" (genes that are not in any of the hmm clusters). We want to find any of the genes in the mapping file that are not in the clusters_dict and add them to new clusters
+    # Create a set of all genes in the mapping file
+    all_genes = set(mapping_df['gene'].to_list())
+    # Create a set of all genes in the clusters_dict
+    all_cluster_genes = set()
+    for cluster_id, genes in clusters_dict.items():
+        all_cluster_genes.update(genes)
+    # Find the genes that are in the mapping file but not in the clusters_dict
+    missing_genes = all_genes - all_cluster_genes
+    # Create a new cluster for each missing gene
+    for gene in missing_genes:
+        clusters_dict[len(clusters_dict)].append(gene)
+    
     logging.info("Writing out the new clusters mapping")
     # Create a dataframe from the clusters_dict and save it to file
     clusters_df = pd.DataFrame(list(clusters_dict.items()), columns=['cluster_id', 'genes'])
@@ -176,6 +189,8 @@ if __name__ == '__main__':
     parent_parser.add_argument('--step', help='Which step in the homology detection process are we', required=True)
     parent_parser.add_argument('--map', help='Mapping file to link clusters to genes', required=False)
     parent_parser.add_argument('--plm-map2', help='Mapping file to specifically link mmseqs2 clusters to genes (plm step only)', required=False)
+    parent_parser.add_argument('--consensus-input', help='mmseqs2hmm consensus sequence file', required=False)
+    parent_parser.add_argument('--consensus-output', help='hmm2plm consensus sequence file', required=False)
     args = parent_parser.parse_args()
 
     logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
@@ -195,22 +210,17 @@ if __name__ == '__main__':
         for cluster_id, gene in zip(clusters_file["cluster_id"], clusters_file["gene"]):
             clusters_dict[cluster_id].append(gene)
 
-    if args.step == "plm" or args.step == "initial":
-        cluster_counter = Counter({k: len(v) for k, v in clusters_dict.items()})
-        if args.step == "plm":
-            # Go through clusters_dict, removing those that contain < 4 members
-            logging.info("Removing clusters with < 4 members")
-            ok_clusters = [k for k, v in cluster_counter.items() if v >= 4]
-        elif args.step == "initial":
-            # Remove clusters with > (number of species * 6) members
-            species_count = len(set([gene.split('_')[0] for gene in clusters_dict.values()]))
-            max_size = species_count * 6
-            logging.info(f"Removing clusters with > {max_size} members")
-            ok_clusters = [k for k, v in cluster_counter.items() if v <= max_size]
-    else:
-        ok_clusters = []
-        for cluster_key in clusters_dict.keys():
-            ok_clusters.append(cluster_key)
+    cluster_counter = Counter({k: len(v) for k, v in clusters_dict.items()})
+    if args.step == "plm":
+        # Go through clusters_dict, removing those that contain < 4 members
+        logging.info("Removing clusters with < 4 members")
+        ok_clusters = [k for k, v in cluster_counter.items() if v >= 4]
+    elif args.step == "initial":
+        # Remove clusters with > (number of species * 6) members
+        species_count = len(set([gene.split('_')[0] for gene in clusters_dict.values()]))
+        max_size = species_count * 6
+        logging.info(f"Removing clusters with > {max_size} members")
+        ok_clusters = [k for k, v in cluster_counter.items() if v <= max_size]
 
     # Iterate through the proteome, writing out each protein to its cluster
     logging.info("Reading proteome")
@@ -227,26 +237,29 @@ if __name__ == '__main__':
     hmm_clusters = {}
     if args.step in ("hmm", "plm"):
         mmseqs_clusters = load_reference_clusters(args.map if args.step == "hmm" else args.plm_map2)
+    if args.step == "hmm":
+        with open(args.consensus_input) as f:
+            for name, seq, qual in readfq(f):
+                hmm_clusters[name] = seq
     if args.step == "plm":
         hmm_clusters = load_reference_clusters(args.map)
 
     logging.info("Writing out clusters")
+    # New tactic, instead of symlinking the .hmm files, we will open the consensus sequence file, identify the matching consensus sequence, and copy it into the new consensus sequence file
+    sequences_to_write = []
     for cluster_key in tqdm(ok_clusters, desc="Writing out clusters"):
         gene_set = frozenset(clusters_dict[cluster_key])
 
         if args.step == "hmm" and gene_set in mmseqs_clusters:
-            src = os.path.join(args.output_directory, "3.1_original_clusters", "hmms", f"{mmseqs_clusters[gene_set]}.hmm")
-            target = os.path.join(args.output_directory, "3.2_refined_clusters", "hmms", f"{cluster_key}.hmm")
-            os.makedirs(os.path.dirname(target), exist_ok=True)
-            if not os.path.exists(target):
-                os.symlink(os.path.abspath(src), target)
+            # Add the name of the cluster to the list of sequences to write
+            sequences_to_write.append(mmseqs_clusters[gene_set])
             continue
 
         if args.step == "plm":
-            if gene_set in hmm_clusters:
-                src = os.path.join(args.output_directory, "3.2_refined_clusters", "clusters", f"{hmm_clusters[gene_set]}.faa")
             elif gene_set in mmseqs_clusters:
                 src = os.path.join(args.output_directory, "3.1_original_clusters", "clusters", f"{mmseqs_clusters[gene_set]}.faa")
+            if gene_set in hmm_clusters:
+                src = os.path.join(args.output_directory, "3.2_refined_clusters", "clusters", f"{hmm_clusters[gene_set]}.faa")
             else:
                 src = None
 
@@ -260,6 +273,11 @@ if __name__ == '__main__':
         with open(os.path.join(clusters_dir, f"{cluster_key}.faa"), 'w') as out:
             for gene in clusters_dict[cluster_key]:
                 out.write(f'>{gene}\n{name_to_seq[gene]}\n')
+    
+    if args.step == "hmm" and len(sequences_to_write) > 0:
+        with open(args.consensus_output, 'w') as out:
+            for seq in sequences_to_write:
+                out.write(f'>{seq}\n{hmm_clusters[seq]}\n')
 
     if args.step == "initial" or args.step == "hmm":
         logging.info("Creating chunks")

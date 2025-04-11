@@ -109,6 +109,8 @@ rule consensus:
         "bretthmmer"
     params:
         output_directory = output_directory
+    resources:
+        mem_mb = 50000,
     shell:
         """
         hmmemit -c {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt > {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/consensus.txt
@@ -175,6 +177,8 @@ rule combine_hmmsearch:
     params:
         output_directory = output_directory,
         hmmsearch_folder = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch",
+    resources:
+        mem_mb = 50000,
     shell:
         """
         #Combine and add line breaks between files linux code
@@ -211,9 +215,11 @@ checkpoint explode_new_clusters:
     resources:
         mem_mb = 350000
     params:
-        output_directory = output_directory
+        output_directory = output_directory,
+        consensus_input = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/consensus.txt",
+        consensus_output = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.txt",
     shell:
-        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step hmm --map {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv"
+        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step hmm --map {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv --consensus-input {params.consensus_input} --consensus-output {params.consensus_output}"
 
 def prepare_for_plms(wildcards):
     checkpoint_output = checkpoints.explode_new_clusters.get(**wildcards).output[0]
@@ -227,7 +233,7 @@ rule refined_famsa:
         refined_aln_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/"+"{refined_cluster_chunk}.done")
     threads: 2
     resources:
-        mem_mb = 32000, # Very overkill... maybe ?
+        mem_mb = 64000, # Very overkill... maybe ?
         runtime = "2d",
     params:
         output_directory = output_directory,
@@ -247,7 +253,7 @@ rule refined_hmmbuild:
     params:
         output_directory = output_directory
     resources:
-        mem_mb = 8000,
+        mem_mb = 20000,
     shell:
         """
         mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms && cat {input.refined_cluster_chunk} | parallel -j1 'hmmbuild --amino {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/{{}}.aln'
@@ -273,6 +279,7 @@ rule concatenate_refined_hmms:
         find {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/ -name "*.hmm" -print0 | xargs -0 cat >> {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/concated_hmms.txt
         """
 
+#TODO: Don't need to run concatenate again. New thing: copy the preexisting consensus file. and delete any sequences that are from clusters which HAVE changed. Then, rather than running hmmemit on the whole concatenated hmm profiles, run it many times on the individual hmm profiles (which are from clusters which HAVE changed) and append the results to the new consensus file (make sure we append NOT overwrite). This will be much faster and more efficient.
 rule consensus_refined:
     input:
         ancient(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/concat.done")
