@@ -283,7 +283,7 @@ rule plm_cluster:
         output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_cluster/plm_clusters.tsv",
         consensus_file = f"{output_directory}/2_shared_genes_detection/plm/consensus.txt",
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/consensus.txt', 5000, 8000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/consensus.txt', 10000, 16000),
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
     threads: 1,
     log:
