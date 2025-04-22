@@ -3,49 +3,127 @@ from snakemake.workflow import workflow
 import os
 import glob
 
-# Assign config variables
-# proteomes = config['proteomes']
-nucleotides = config['nucleotides']
+
+################################
+##### ASSIGN CONFIG VARIABLES #####
+################################
+
+# output_directory
 output_directory = os.path.join(config['output_directory'])
 os.makedirs(output_directory, exist_ok=True)
+
+# nucleotides
+nucleotides = config['nucleotides']
 with open(os.path.join(output_directory, 'nucleotide_list.txt'), 'w') as f:
     for item in nucleotides:
         f.write("%s\n" % item)
-min_genes = config['min_genes']
-gene_tree_type = config['gene_tree_type']
-if gene_tree_type == 'fasttree' or gene_tree_type == 'iqtree':
-    pass
-else:
-    raise ValueError("gene_tree_type must be 'fasttree' or 'iqtree'")
-    exit()
-organism_group = config['organism_group']
-if organism_group == 'bacteria' or organism_group == 'virus':
-    pass
-else:
-    raise ValueError("organism_group must be 'bacteria' or 'virus'")
-    exit()
-multi_copy_option = config['multi_copy_genes']
-# Convert multi_copy_option to boolean
-if multi_copy_option == True or multi_copy_option == False:
-    pass
-else:
-    raise ValueError("multi_copy_option must be 'true' or 'false'")
-    exit()
 
-# Get relative script directories from workflow location
+# min_genes
+min_genes = config['min_genes']
+if isinstance(min_genes, int):
+    if min_genes <= 0:
+        raise ValueError("min_genes must be a positive integer")
+        exit(1)
+    else:
+        pass
+elif min_genes == "all":
+    pass
+else:
+    raise ValueError("min_genes must be an integer or 'all'")
+    exit(1)
+
+# gene_tree_tool
+gene_tree_tool = config.get('gene_tree_tool', 'iqtree')
+if gene_tree_tool not in ['fasttree','iqtree',"auto"]:
+    raise ValueError("gene_tree_tool must be 'fasttree' or 'iqtree'")
+    exit(1)
+
+# gene_prediction_tool
+gene_prediction_tool = config.get('gene_prediction_tool', 'prokka')
+if gene_prediction_tool not in ['prokka', 'orf-finder', 'auto']:
+    raise ValueError("gene_prediction_tool must be 'prokka', 'orf-finder' or 'auto'")
+    exit(1)
+
+# homology_search
+homology_search = config.get('homology_search', 'full')
+if homology_search not in ['fast', 'full']:
+    raise ValueError("homology_search must be 'fast' or 'full'")
+    exit(1)
+
+# multi_copy_genes
+multi_copy_genes = config.get('multi_copy_genes', True)  # Default: False
+if not isinstance(multi_copy_genes, bool):
+    raise ValueError("multi_copy_genes must be true or false")
+    exit(1)
+
+# gpus
+gpus = config.get('gpus', False)  # Default: False
+if not isinstance(gpus, bool):
+    raise ValueError("gpus must be true or false")
+    exit(1)
+
+# organism_group
+organism_group = config['organism_group']
+if organism_group in ['bacteria', 'plasmid']:
+    organism_group = 'Bacteria'
+elif organism_group == 'viral':
+    organism_group = 'Viruses'
+else:
+    raise ValueError("organism_group must be 'bacteria', 'viral' or 'plasmid'")
+    exit(1)
+
+# max_chunks
+max_chunks = config['max_chunks']
+if isinstance(max_chunks, int) and max_chunks > 0:
+    if max_chunks > 4000:
+        print(f"Warning: max_chunks ({max_chunks}) is set to a very high value (> 4000). This may (A). cause memory issues, (B). make Snakemake take a very long time during the initial 'Building DAG of jobs...' step, and (C). become a speed bottleneck if submitting jobs to a HPC cluster")
+        print("Consider whether you actually need to set this value so high.")
+        pass
+    else:
+        pass
+else:
+    raise ValueError("max_chunks must be a positive integer")
+    exit(1)
+
+ # Print the config variables
+print("\n#############")
+print("Config variables")
+print(f"output_directory: {output_directory}.")
+print(f"nucleotides: {len(nucleotides)} nucleotides provided.")
+print(f"min_genes: {min_genes}.")
+print(f"gene_tree_tool: {gene_tree_tool}.")
+print(f"gene_prediction_tool: {gene_prediction_tool}.")
+print(f"homology_search: {homology_search}.")
+print(f"multi_copy_genes: {multi_copy_genes}.")
+print(f"gpus: {gpus}.")
+print(f"organism_group: {organism_group}.")
+print(f"max_chunks: {max_chunks}.\n")       
+
+############################################
+##### GET SNAKEMAKE WORKING DIR VARIABLES #####
+############################################
+
+# Get the locations of Plover's' internal workflow directories
 snakemake_dir = f'{workflow.basedir}/bin'
 snakemake_envs = f'{workflow.basedir}/envs'
 taxonomies = f'{workflow.basedir}/taxonomies'
 
-print("Found {} nucleotides to process, writing to {}".format(len(nucleotides), output_directory))
+# Get reoccurring output_directory variables
+done_dir = f'{output_directory}/done'
+log_dir = f'{output_directory}/logs'
+benchmarks_dir = f'{output_directory}/benchmarks'
+
+# Scripts that are used in multiple modules
+create_chunks = f'{snakemake_dir}/misc/make_chunks.py'
+
+
+###############################
+##### IMPORT PLOVER MODULES #####
+###############################
         
 rule all:
     input:
         f'{output_directory}/done/11_monophyleticity_test.done'
-
-###########################
-##### GENERATE CLUSTERS #####
-###########################
 
 include: f'{workflow.basedir}/plover_modules/gene_prediction.smk'
 include: f'{workflow.basedir}/plover_modules/homology_detection.smk'
