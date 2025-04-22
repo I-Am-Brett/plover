@@ -34,7 +34,7 @@ if __name__ == '__main__':
     for _, rows in clusters.iterrows():
         cluster_dict[str(rows['Cluster'])].append(rows['Genome'])
     
-    # Deal with the "singletons" (clusters with two or fewer genomes) at the end. The cluster ID is "singleton"
+    # Deal with the "singletons" (clusters with three or fewer genomes) at the end. The cluster ID is "singleton"
     singletons = clusters[clusters['Cluster'] == 'singleton']
     without_singletons = [cluster for cluster in cluster_dict.keys() if cluster != 'singleton' and len(cluster_dict[cluster]) > 2]
 

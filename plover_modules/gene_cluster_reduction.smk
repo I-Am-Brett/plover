@@ -31,11 +31,15 @@ rule reduce_cluster_count_softlink:
         chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
         done=f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'
     output:
-        cluster_dir = directory(f'{output_directory}/5_chosen_shared_genes')        
+        done=touch(f'{output_directory}/done/5_chosen_shared_genes.done'),
+        cluster_dir = directory(f'{output_directory}/5_chosen_shared_genes'),
     conda:
         "pypy"
     shell:
-        'mkdir -p {output} && cat {input.chosen_paths} | parallel -j1 python {filter_orfs_py} --input {{}} --output {output.cluster_dir}'# --chunk-size 400 ln -nsf {{}} {output.cluster_dir}/'
+        """
+        mkdir -p {output.cluster_dir}
+        parallel -j1 'ln -nsf {{}} {output.cluster_dir}/$(basename {{}})' :::: {input.chosen_paths}
+        """
 
 # rule filter_out_overlapping_orfs:
 #     input:
@@ -49,11 +53,13 @@ rule reduce_cluster_count_softlink:
 
 checkpoint create_chunks:
     input:
-        cluster_dir = f'{output_directory}/5_chosen_shared_genes'
+        done_file = f'{output_directory}/done/5_chosen_shared_genes.done',
     output:
         chunks = directory(f'{output_directory}/5.5_chosen_shared_genes_chunks')
     conda:
         f"{snakemake_envs}/subset_clusters.yml"
+    params:
+        cluster_dir = f'{output_directory}/5_chosen_shared_genes',
     shell:
-        "python {create_chunks} --input {input.cluster_dir} --output {output.chunks} --chunk-size 400"
+        "python {create_chunks} --input {params.cluster_dir} --output {output.chunks} --chunk-size 400"
 

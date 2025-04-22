@@ -57,7 +57,15 @@ if __name__ == '__main__':
 
     input_fasta = os.path.join(args.input)
     output_fasta = os.path.join(args.output, os.path.basename(input_fasta))
+    print(f"Input file: {input_fasta}")
+    exit(1) # Exit with "fail" status
 
     species_dict = read_fasta(input_fasta)
+    print(f"Species Dict: {species_dict}")
+    exit(1) # Exit with "fail" status
     filtered_species_dict = filter_contained_sequences(species_dict)
+    print(f"Filtered Species Dict: {filtered_species_dict}")
+    exit(1) # Exit with "fail" status
     write_fasta(output_fasta, filtered_species_dict)
+    print(f"Filtered sequences written to {output_fasta}")
+    exit(1) # Exit with "success" status

@@ -105,7 +105,7 @@ def prepare_tree(tree, reps_dict, sister_species_dict, sister_species):
             if len(offending_mrcas) == 0:
                 tree_prepared = True
                 # Save the tree to file (f"{args.output}_tree.nwk")
-                tree.write(format=1, outfile=f"{args.output_tree}.fake.nwk")
+                tree.write(format=1, outfile=f"{args.output_tree}.nwk")
                 clusters_to_check = {cluster: reps_dict[cluster] for cluster in reps_dict.keys()} # Reset to all the clusters for final clade count steps.
             else:
                 print(f"Identified {len(offending_mrcas)} clusters that are too separated.")
@@ -159,7 +159,7 @@ if __name__ == '__main__':
     if args.outgroup:
         master_tree.set_outgroup(master_tree.search_nodes(name=args.outgroup)[0])
         # Save the new tree to {args.output_tree}_new_rooted.nwk
-        master_tree.write(format=1, outfile=f"{args.output_tree}.fake_new_rooted.nwk")
+        master_tree.write(format=1, outfile=f"{args.output_tree}.new_rooted.nwk")
     # Ensure the tree is prepared for brettsensus
     master_tree, mrca_dict, leaf_names, clade_names, mrca_descendants = prepare_tree(master_tree, reps_dict, sister_species_dict, sister_species)
 
@@ -233,7 +233,7 @@ if __name__ == '__main__':
     print(chosen_clades)
     
     # Write the clades to a file
-    with open(os.path.join(f"{args.output_clades}.fake"), 'w') as clades_file:
+    with open(os.path.join(f"{args.output_clades}"), 'w') as clades_file:
         for clade in chosen_clades.keys():
             for species in chosen_clades[clade]:
                 clades_file.write(f"{clade},{species}\n")

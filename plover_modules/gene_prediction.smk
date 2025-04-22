@@ -97,7 +97,7 @@ rule rename_and_concatenate_proteomes:
     params:
         proteome_path = f'{output_directory}/0_orfs/proteins',
     resources:
-        mem_mb = 12000, #Bacilli used ~4GB so this is overkill but at least it won't crash
+        mem_mb = 12000, 
     log:
         f'{output_directory}/'+'logs/1_rename_and_concatenate_proteomes.log'
     conda:

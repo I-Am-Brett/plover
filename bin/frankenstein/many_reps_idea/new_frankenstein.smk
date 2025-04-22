@@ -10,13 +10,13 @@ get_sister_species_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_i
 brettsensus_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/brettsensus.py'
 prepare_gene_trees_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/copy_and_prune_gene_trees.py'
 frankenstein_py = '/home/n10461116/git/plover/bin/frankenstein/many_reps_idea/frankenstein.py'
-output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Bacilli_confirmation')
+output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Viruses/duplodnaviria/output2')
 # output_directory = os.path.join('/home/n10461116/work/Brett/4_PositiveControls/Bacteria/Gammaproteobacteria_confirmation')
-outgroup = ''GCF000510645"
-if outgroup:
-    outgroup_cmd = f"--outgroup {outgroup}"
-else:
-    outgroup_cmd = ''
+#outgroup = ''GCF000510645"
+# if outgroup:
+#     outgroup_cmd = f"--outgroup {outgroup}"
+# else:
+outgroup_cmd = ''
 
 rule all:
     input:

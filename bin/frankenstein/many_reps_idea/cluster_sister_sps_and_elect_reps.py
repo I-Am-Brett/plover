@@ -29,7 +29,7 @@ def make_jaccard_distances(matrix, threads):
     matrix_array = matrix.T
 
     # Computing the binary matrix
-    logging.info("Computing the binary matrix...")
+    logging.info("Computing the Jaccard matrix...")
     distances = pairwise_distances(matrix_array, metric='jaccard', n_jobs=threads)
     sqr_distances = ssd.squareform(distances, checks=False)
     linkage = sch.linkage(sqr_distances, method='complete')

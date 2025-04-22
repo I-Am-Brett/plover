@@ -40,71 +40,91 @@ def make_output_folders(output_directory, step):
 
 
 def create_clusters_file(clusters_file, output_directory, step, map_file):
-    # Create network of significantly similar clusters
-    logging.info("Creating network of significantly similar clusters")
-    G = nx.Graph()
+
+    # Read in the clusters file
+    logging.info(f"Reading {step} hits")
     if step == "hmm":
-        blast_df = pd.read_csv(clusters_file)
+        df = pd.read_csv(clusters_file, skiprows=1, header=None)
+        print(df.head())
     elif step == "plm":
-        blast_df = pd.read_csv(clusters_file, sep='\t', header=None)
-        # Edit first two columns to get rid of -consensus at the end
-        blast_df[0] = blast_df[0].str.replace('-consensus', '')
-        blast_df[1] = blast_df[1].str.replace('-consensus', '')
-        # Edit the df to get rid of rows where the E-value (11th column) is greater than 1e-5
-        blast_df = blast_df[blast_df[10] <= 1e-5]
+        df = pd.read_csv(clusters_file, sep='\t', header=None)
+        df[0] = df[0].str.replace('-consensus', '')
+        df[1] = df[1].str.replace('-consensus', '')
+        df = df[df[10] <= 1e-5]
     else:
-        logging.error("Invalid 'step' provided")
+        logging.error("Invalid step provided")
         sys.exit(1)
-    for _, row in blast_df.iterrows():
-        G.add_edge(row[0], row[1])
-    clusters = list(nx.connected_components(G))
-
-    logging.info("Creating dictionary of cluster_id --> genes")
-    # Create a dictionary of cluster_id -> subclusters
-    original_clusters_dict = defaultdict(list)
-    for cluster_id, cluster in enumerate(tqdm(clusters, desc="Creating clusters dictionary")):
-        for subcluster in cluster:
-            original_clusters_dict[cluster_id].append(subcluster)
     
-    # Load the mapping file
-    mapping_df = pl.read_csv(map_file, separator='\t', has_header=False)
-    mapping_df.columns = ['subcluster_id', 'gene']
-    # Make sure the subcluster_id is a string
-    mapping_df = mapping_df.with_columns([pl.col('subcluster_id').cast(pl.Utf8)])
+    logging.info("Creating single-linkage clusters")
+    parent = dict()
 
-    # Create a dictionary of cluster_id -> genes (using the mapping file to connect subclusters to genes)
+    def find(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+    
+    def union(x, y):
+        x_root, y_root = find(x), find(y)
+        if x_root != y_root:
+            parent[y_root] = x_root
+    
+
+    mmseqs_clusters_in_data = set(df[0]).union(set(df[1]))
+    for cluster_id in mmseqs_clusters_in_data:
+        parent[cluster_id] = cluster_id
+    
+    for src, tgt in zip(df[0], df[1]):
+        union(src, tgt)
+    
+    grouped = defaultdict(set)
+    for cluster_id in tqdm(mmseqs_clusters_in_data, desc="Grouping clusters"):
+        root = find(cluster_id)
+        grouped[root].add(cluster_id)
+    
+    logging.info(f"Found {len(grouped)} clusters")
+
+    logging.info("Reading MMseqs2 mapping file")
+    map_df = pl.read_csv(map_file, separator='\t', has_header=False)
+    map_df.columns = ['subcluster_id', 'gene']
+    mmseqs_map = defaultdict(list)
+    for sub_id, gene in zip(map_df['subcluster_id'], map_df['gene']):
+        mmseqs_map[str(sub_id)].append(gene)
+
+    # Track which clusters were included
+    all_mmseqs_clusters = set(mmseqs_map.keys())
+    used_mmseqs_clusters = set().union(*grouped.values())
+    unused_mmseqs_clusters = all_mmseqs_clusters - used_mmseqs_clusters
+
+    logging.info(f"{len(unused_mmseqs_clusters)} clusters had no hits — re-adding them unchanged")
+
+    # Build final clusters_dict
     clusters_dict = defaultdict(list)
-    for cluster_id, subcluster, in tqdm(original_clusters_dict.items(), desc="Mapping from current clusters dictionary to OG mmseqs2 clusters"):
-        if step == "hmm":
-            genes = mapping_df.filter(pl.col('subcluster_id').is_in(subcluster))['gene'].to_list()
-        elif step == "plm":
-            # The subcluster / genes are both integers, so "is_in" doesn't work
-            genes = mapping_df.filter(pl.col('subcluster_id').is_in(subcluster))['gene'].to_list()
-        
-        clusters_dict[cluster_id].extend(genes)
-    
-    # From the initial step to the hmm step, we might accidentally lose some "singletons" (genes that are not in any of the hmm clusters). We want to find any of the genes in the mapping file that are not in the clusters_dict and add them to new clusters
-    # Create a set of all genes in the mapping file
-    all_genes = set(mapping_df['gene'].to_list())
-    # Create a set of all genes in the clusters_dict
-    all_cluster_genes = set()
-    for cluster_id, genes in tqdm(clusters_dict.items(), desc = "Identifying all genes in clusters_dict"):
-        all_cluster_genes.update(genes)
-    # Find the genes that are in the mapping file but not in the clusters_dict
-    missing_genes = all_genes - all_cluster_genes
-    # Create a new cluster for each missing gene
-    for gene in tqdm(missing_genes, desc = "Adding missing genes to clusters_dict"):
-        clusters_dict[len(clusters_dict)].append(gene)
-    
-    logging.info("Writing out the new clusters mapping")
-    # Create a dataframe from the clusters_dict and save it to file
-    clusters_df = pd.DataFrame(list(clusters_dict.items()), columns=['cluster_id', 'genes'])
-    clusters_df = clusters_df.explode('genes')
+    current_cluster_id = 0
+
+    # Add merged clusters
+    for cluster_group in grouped.values():
+        merged_genes = []
+        for cluster in cluster_group:
+            merged_genes.extend(mmseqs_map.get(str(cluster), []))
+        clusters_dict[current_cluster_id] = merged_genes
+        current_cluster_id += 1
+
+    # Add unused clusters as-is
+    for mmseqs_cluster in unused_mmseqs_clusters:
+        clusters_dict[current_cluster_id] = mmseqs_map[mmseqs_cluster]
+        current_cluster_id += 1
+
+    logging.info("Saving refined clusters file")
+    clusters_df = pd.DataFrame(
+        [(cid, gene) for cid, genes in clusters_dict.items() for gene in genes],
+        columns=["cluster_id", "genes"]
+    )
     if step == "hmm":
         clusters_df.to_csv(os.path.join(output_directory, "3.2_refined_clusters", "hmm_to_genes.tsv"), sep='\t', index=False, header=False)
     elif step == "plm":
         clusters_df.to_csv(os.path.join(output_directory, "3.3_final_clusters", "plm_to_genes.tsv"), sep='\t', index=False, header=False)
-    
+
     return clusters_dict
 
 # Stolen from https://github.com/lh3/readfq/blob/master/readfq.py
@@ -212,18 +232,18 @@ if __name__ == '__main__':
             clusters_dict[cluster_id].append(gene)
 
     cluster_counter = Counter({k: len(v) for k, v in clusters_dict.items()})
+    # Remove clusters with > (number of species * 6) members
+    species = set()
+    for cluster in clusters_dict.keys():
+        for gene in clusters_dict[cluster]:
+            species.add(gene.split('_')[0])
+    species_count = len(species)
+    max_size = species_count * 6
     if args.step == "plm":
         # Go through clusters_dict, removing those that contain < 4 members
-        logging.info("Removing clusters with < 4 members")
-        ok_clusters = [k for k, v in cluster_counter.items() if v >= 4]
+        logging.info("Removing clusters with < 4 members and > {max_size} members")
+        ok_clusters = [k for k, v in cluster_counter.items() if v >= 4 and v <= max_size]
     else:
-        # Remove clusters with > (number of species * 6) members
-        species = set()
-        for cluster in clusters_dict.keys():
-            for gene in clusters_dict[cluster]:
-                species.add(gene.split('_')[0])
-        species_count = len(species)
-        max_size = species_count * 6
         logging.info(f"Removing clusters with > {max_size} members")
         ok_clusters = [k for k, v in cluster_counter.items() if v <= max_size]
 
@@ -263,8 +283,7 @@ if __name__ == '__main__':
             # Add the name of the cluster to the list of sequences to write
             sequences_to_write.append(mmseqs_clusters[gene_set])
             continue
-
-        if args.step == "plm":
+        elif args.step == "plm":
             if gene_set in mmseqs_clusters:
                 src = os.path.join(args.output_directory, "3.1_original_clusters", "clusters", f"{mmseqs_clusters[gene_set]}.faa")
             elif gene_set in hmm_clusters:
@@ -278,13 +297,17 @@ if __name__ == '__main__':
                 if not os.path.exists(target):
                     os.symlink(os.path.abspath(src), target)
                 continue
-
-        with open(os.path.join(clusters_dir, f"{cluster_key}.faa"), 'w') as out:
-            for gene in clusters_dict[cluster_key]:
-                out.write(f'>{gene}\n{name_to_seq[gene]}\n')
+        else:
+            with open(os.path.join(clusters_dir, f"{cluster_key}.faa"), 'w') as out:
+                for gene in clusters_dict[cluster_key]:
+                    out.write(f'>{gene}\n{name_to_seq[gene]}\n')
     
     if args.step == "hmm" and len(sequences_to_write) > 0:
-        print(sequences_to_write)
+        # Remove any sequences that are NOT in the hmm_clusters (Note: the hmm_clusters keys are "{sequence}-consensus")
+        # We cannot just do sequences_to_write = [seq for seq in sequences_to_write if seq in hmm_clusters] because the keys are not the same
+        sequences_to_write = [seq for seq in sequences_to_write if f"{seq}-consensus" in hmm_clusters]
+
+        print(f"Writing out {len(sequences_to_write)} unchanged cluster sequences to {args.consensus_output}")
         with open(args.consensus_output, 'w') as out:
             for seq in sequences_to_write:
                 hmm_name = f"{seq}-consensus"
@@ -292,6 +315,6 @@ if __name__ == '__main__':
 
     if args.step == "initial" or args.step == "hmm":
         logging.info("Creating chunks")
-        create_chunks(chunks_dir, clusters_dir, 1e5)
+        create_chunks(chunks_dir, clusters_dir, 5e5)
 
     logging.info("Finished!")

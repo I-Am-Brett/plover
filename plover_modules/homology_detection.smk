@@ -275,7 +275,7 @@ rule run_many_consensus_refined:
         mem_mb = 50000,
     shell:
         """
-        mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses && cat {input.refined_cluster_chunk} | parallel -j1 'hmmemit -c /home/n10461116/work/Brett/4_PositiveControls/Viruses/varidnaviria/output3/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm >> {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/{{}}.consensus.txt'
+        mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses && cat {input.refined_cluster_chunk} | parallel -j1 'hmmemit -c {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm >> {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/{{}}.consensus.txt'
         """
 
 rule intermediary_check_refined:

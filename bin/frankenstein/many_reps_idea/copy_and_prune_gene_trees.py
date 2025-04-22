@@ -48,8 +48,9 @@ if __name__ == '__main__':
     # Append "gene tree xyz used with abc species" to a log file "{output}/logs/{cluster}.txt"
 
     # Pre-load all gene trees
-    all_gene_tree_paths = [gene for gene in os.listdir(args.genes) if gene.endswith(".faa.contree")]
+    all_gene_tree_paths = [gene for gene in os.listdir(args.genes) if gene.endswith(".contree")]
     all_gene_tree_objects = {os.path.splitext(os.path.splitext(gene)[0])[0]: ete3.Tree(os.path.join(args.genes, gene), format=1) for gene in tqdm(all_gene_tree_paths, desc="Pre-loading gene trees")}
+    #all_gene_tree_objects = {gene: ete3.Tree(os.path.join(args.genes, gene), format=1) for gene in tqdm(all_gene_tree_paths, desc="Pre-loading gene trees")}
     all_gene_tree_species_names = {}
     for gene_tree in tqdm(all_gene_tree_objects.keys(), desc="Pre-learning gene tree leaf names"):
         gene_tree_species = [leaf for leaf in all_gene_tree_objects[gene_tree].get_leaf_names()]
