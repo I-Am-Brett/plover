@@ -62,8 +62,14 @@ if __name__ == '__main__':
 
     # Iterate proteome file list
     genomes = set()
-    proteome_paths = os.listdir(args.proteome_files)
-    proteome_paths = [os.path.join(args.proteome_files, proteome) for proteome in proteome_paths]
+    
+    # Crawl through the subfolder of the proteome files directory and add the filepaths to the list
+    proteome_paths = []
+    for root, dirs, files in os.walk(args.proteome_files):
+        for file in files:
+            if file.endswith('.faa') or file.endswith('.fasta'):
+                proteome_paths.append(os.path.join(root, file))
+
     for proteome in proteome_paths:
         gene_id = 0
         genome = os.path.basename(proteome).split('.')[0]
