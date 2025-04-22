@@ -113,9 +113,34 @@ done_dir = f'{output_directory}/done'
 log_dir = f'{output_directory}/logs'
 benchmarks_dir = f'{output_directory}/benchmarks'
 
-# Scripts that are used in multiple modules
+
+##########################################
+##### Scripts that are used in multiple modules #####
+##########################################
+
 create_chunks = f'{snakemake_dir}/misc/make_chunks.py'
 
+def get_mem_mb_chunk(wildcards, input, multiplier, default):
+    # Identify how much RAM is needed for this particular chunk
+    largest_size = 0
+    for filepath in input:
+        current_size = os.path.getsize(filepath)
+        if current_size > largest_size:
+            largest_size = current_size
+    # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
+    return max(int(math.ceil((largest_size * multiplier) / (1024 * 1024))), default)
+
+def get_mem_mb_crawler(wildcards, input, root_path, extension, multiplier, default):
+    # Identify how much RAM is needed for this particular chunk
+    total_size = 0
+    for root, dirs, files in os.walk(root_path):
+        for file in files:
+            if file.endswith(extension):
+                filepath = os.path.join(root, file)
+                current_size = os.path.getsize(filepath)
+                total_size += current_size
+    # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
+    return max(int(math.ceil((total_size * multiplier) / (1024 * 1024))), default)
 
 ###############################
 ##### IMPORT PLOVER MODULES #####

@@ -28,19 +28,6 @@ def detect_gene_prediction_chunks(wildcards):
     gene_prediction_chunks = expand(f"{done_dir}/0_gene_prediction/gene_predictions/gene_prediction_" + "{gene_prediction_chunk}.done", gene_prediction_chunk = glob_wildcards(os.path.join(checkpoint_output_dir, f"chunk_"+"{gene_prediction_chunk}.txt")).gene_prediction_chunk)
     return [gene_prediction_chunk for gene_prediction_chunk in gene_prediction_chunks]
 
-def get_mem_mb_chunk(wildcards, input, multiplier, default):
-    # This function is used to get the memory required for the gene prediction step
-    # Loop through every filepath in the input, and identify the largest file
-    largest_size = 0
-    for filepath in input:
-        # Get the size of the file
-        current_size = os.path.getsize(filepath)
-        # If the size is larger than the current largest size, update it
-        if current_size > largest_size:
-            largest_size = current_size
-    # Return the (largest_size * 16) rounded up to the next GB (in MB), or 4GB, whichever is larger
-    return max(int(math.ceil((largest_size * multiplier) / (1024 * 1024))), default)
-
 rule gene_prediction:
     input:
         gene_prediction_chunk = f"{output_directory}/0_gene_prediction/chunks/" + "chunk_{gene_prediction_chunk}.txt"
@@ -150,7 +137,7 @@ rule rename_and_concatenate_proteomes:
     params:
         proteome_path = f'{output_directory}/0_gene_prediction/proteomes',
     resources:
-        mem_mb = 12000, 
+        mem_mb =  lambda wildcards, input: get_mem_mb_crawler(wildcards, input, f"{output_directory}/0_gene_prediction/proteomes", ".faa", 4, 4000),
     log:
         f'{log_dir}/1_rename_and_concatenate_proteomes.log'
     conda:
