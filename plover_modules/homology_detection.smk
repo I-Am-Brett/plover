@@ -1,327 +1,295 @@
-evaluate_hmmsearch_chunking_requirement_py = f'{snakemake_dir}/homology_detection/evaluate_hmmsearch_chunking_requirement.py'
 explode_clusters = f'{snakemake_dir}/homology_detection/explode_clusters.py'
-explode_new_clusters = f'{snakemake_dir}/homology_detection/explode_new_clusters.py'
 
-rule orthology_cluster:
+checkpoint mmseqs2_orthology_cluster:
     input:
         f'{output_directory}/1_proteomes.fasta'
     output:
-        clusters=f'{output_directory}/2_shared_genes_detection/orthology_cluster.tsv',
-        done=touch(f'{output_directory}/done/2_shared_genes_detection.done'),
+        clusters=f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
+        done=touch(f'{done_dir}/2_shared_genes_detection/mmseqs2.done'),
     threads:
         32
     params:
-        output_prefix = lambda wildcards, input, output, threads: output.clusters.replace('_cluster.tsv','')
+        output_prefix = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog',
+        mmseqs2_dir = f'{output_directory}/2_shared_genes_detection/mmseqs2',
     resources:
-        mem_mb = 256000, #Bacilli used ~4GB so this is overkill but at least it won't crash
-        runtime = "5d",
+        mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 8, 8000),
+        runtime = "2d",
     conda:
         f"{snakemake_envs}/mmseqs2-v14.7e284.yml"
     log:
-        f'{output_directory}/'+'logs/2_shared_genes_detection.log'
+        f'{output_directory}/'+'logs/2_shared_genes_detection/mmseqs2.log'
     shell:
-        'mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} tmp --threads {threads} &> {log}'
+        """
+        mkdir -p {params.mmseqs2_dir} 
+        mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} tmp --threads {threads} &> {log}
+        """
 
-checkpoint explode_cluster_seqs:
+def determine_if_fast_or_full_homology_detection(wildcards):
+    if f"{homology_search}" == "fast":
+        return f'{done_dir}/3_final_homolog_clusters_symlink_mmseqs2.done'
+    else:
+        return f'{done_dir}/3_final_homolog_clusters_symlink_plm.done'
+
+rule symlink_mmseqs2:
     input:
-        proteomes=f'{output_directory}/1_proteomes.fasta',
-        clusters=f'{output_directory}/2_shared_genes_detection/orthology_cluster.tsv'
+        f'{output_directory}/done/2_shared_genes_detection/mmseqs2.done'
     output:
-        done = directory(f'{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/chunks'),
+        done=touch(f'{done_dir}/3_final_homolog_clusters_symlink_mmseqs2.done'),
+    params:
+        orthology_source = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
+        orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
+    shell:
+        """
+        ln -nsf {params.orthology_source} {params.orthology_target}
+        exit 1
+        """
+
+rule explode_mmseqs2_seqs:
+    input:
+        proteome = f'{output_directory}/1_proteomes.fasta',
+        mmseqs2_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
+        mmseqs2_done = f'{done_dir}/2_shared_genes_detection/mmseqs2.done',
+    output:
+        clusters_dir = directory(f"{output_directory}/2_shared_genes_detection/plm/clusters"),
+        consensus_file = f"{output_directory}/2_shared_genes_detection/plm/consensus.txt",
+        clusters_done = touch(f"{done_dir}/2_shared_genes_detection/explode_mmseqs2_seqs.done"),
     log:
-        f'{output_directory}/'+'logs/3_all_shared_genes_seqs.log'
+        f'{output_directory}/'+'logs/2_shared_genes_detection/explode_mmseqs2_seqs.log'
     resources:
-        mem_mb = 10000, 
+        mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 8, 8000),
     conda:
         f"pypy" 
     shell:
-        'python {explode_clusters} --clusters {input.clusters} --proteome {input.proteomes} --output-directory {output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step initial &> {log}'
-
-def detect_initial_clusters(wildcards):
-    checkpoint_output = checkpoints.explode_cluster_seqs.get(**wildcards).output[0]
-    cluster_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmms/" + "{cluster_chunk}.done", cluster_chunk = glob_wildcards(os.path.join(checkpoint_output, "{cluster_chunk}.txt")).cluster_chunk)
-    return [cluster_chunk for cluster_chunk in cluster_chunks]
-
-####################################
-##### DETOUR HOMOLOG DETECTION #####
-####################################
-
-rule initial_clusters:
-    input:
-        input_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/chunks/"+"{cluster_chunk}.txt"
-    output:
-        aln_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/alignments/"+"{cluster_chunk}.done")
-    threads: 20
-    resources:
-        mem_mb = 64000, # Very overkill... maybe ?
-        runtime = "2d",
-    params:
-        output_directory = output_directory,
-    conda:
-        f"{snakemake_envs}/famsa.yml" 
-    shell:
-        'mkdir -p {output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/alignments && cat {input.input_chunk} | parallel -j1 famsa {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/clusters/{{}}.faa {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/alignments/{{}}.aln'
-
-rule hmmbuild:
-    input:
-        aln_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/alignments/"+"{cluster_chunk}.done",
-        input_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/chunks/"+"{cluster_chunk}.txt",
-    output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmms/"+"{cluster_chunk}.done")
-    conda:
-        "bretthmmer"
-    params:
-        output_directory = output_directory
-    resources:
-        mem_mb = 20000,
-    threads: 1,
-    shell:
         """
-        mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmms && cat {input.input_chunk} | parallel -j1 'hmmbuild --amino {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmms/{{}}.hmm {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/alignments/{{}}.aln'
+        mkdir -p {output.clusters_dir}
+        python {explode_clusters} --input-clusters {input.mmseqs2_clusters} --proteome {input.proteome} --output-clusters {output.clusters_dir} --output-consensus {output.consensus_file} --multi-copy {multi_copy_genes} &> {log}
         """
 
-rule intermediary_check:
+checkpoint make_homology_detection_chunks:
     input:
-        detect_initial_clusters
+        clusters_dir = f'{output_directory}/2_shared_genes_detection/plm/clusters',
+        clusters_done = f'{done_dir}/2_shared_genes_detection/explode_mmseqs2_seqs.done',
     output:
-        touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmms.done")
-
-rule concatenate_hmms:
-    input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmms.done"
-    output:
-        concat_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.done")
-    params:
-        output_directory = output_directory
-    resources:
-        mem_mb = 50000,
-    shell:
-        """
-        find {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmms/ -name "*.hmm" -print0 | xargs -0 cat >> {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt
-        """
-
-rule consensus:
-    input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.done"
-    output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/consensus.done")
-    conda:
-        "bretthmmer"
-    params:
-        output_directory = output_directory
-    resources:
-        mem_mb = 50000,
-    shell:
-        """
-        hmmemit -c {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt > {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/consensus.txt
-        """
-
-checkpoint evaluate_whether_hmmsearch_chunking_required:
-    input:
-       f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/consensus.done"
-    output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/consensus_evaluation.done"),
-        output_folder = directory(f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_chunks"),
+        homology_detection_chunks_folder = directory(f'{output_directory}/2_shared_genes_detection/plm/chunks'),
+        homology_detection_chunks_done = touch(f'{done_dir}/2_shared_genes_detection/chunks.done'),
     conda:
         "pypy"
+    threads: 1
     resources:
-        mem_mb = 500000,
-    params:
-        output_directory = output_directory
+        mem_mb = 10000
+    log:
+        f'{log_dir}/2_shared_genes_detection/make_chunks.log'
     shell:
         """
-        mkdir -p {output.output_folder} && pypy {evaluate_hmmsearch_chunking_requirement_py} --consensus {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/consensus.txt --output {output.output_folder}
+        mkdir -p {output.homology_detection_chunks_folder}
+        python {create_chunks} --input {input.clusters_dir} --output {output.homology_detection_chunks_folder} --max-chunks {max_chunks} --type homology_detection &> {log}
         """
 
-def detect_hmmsearch_chunking(wildcards):
-    checkpoint_output = checkpoints.evaluate_whether_hmmsearch_chunking_required.get(**wildcards).output[1]
-    hmmsearch_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch/" + "{hmmsearch_chunk}.done", hmmsearch_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmmsearch_chunk}.fasta")).hmmsearch_chunk)
-    return [hmmsearch_chunk for hmmsearch_chunk in hmmsearch_chunks]
+def detect_mmseqs2_clusters(wildcards):
+    checkpoint_output = checkpoints.make_homology_detection_chunks.get(**wildcards).output[0]
+    homology_detection_chunks = expand(f"{done_dir}/2_shared_genes_detection/hmmemits/chunk_" + "{homology_detection_chunk}.done", homology_detection_chunk = glob_wildcards(os.path.join(checkpoint_output, f"chunk_"+"{homology_detection_chunk}.txt")).homology_detection_chunk)
+    return [homology_detection_chunk for homology_detection_chunk in homology_detection_chunks]
 
-# Raise the threshold to 1e-40 to ensure we aren't overclustering
-rule hmmsearch:
+rule homology_detection_alignment:
     input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/consensus_evaluation.done"
+        cluster_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt"
     output:
-        done = touch(f'{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch/'+'{hmmsearch_chunk}.done'),
-        tbl_output = f'{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch/'+'{hmmsearch_chunk}.txt',
-    conda:
-        "bretthmmer"
-    params:
-        output_directory = output_directory,
-        consensus_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_chunks/"+"{hmmsearch_chunk}.fasta",
-        threshold = 1e-80
-    threads: 10
-    resources:
-        mem_mb = 50000,
-        runtime = "2d",
-    shell:
-        """
-        mkdir {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch -p && hmmsearch --cpu {threads} --tblout {output.tbl_output} -E {params.threshold} {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/concatenated_hmms.txt {params.consensus_chunk}
-        """
-
-rule finish_hmmsearch:
-    input:
-        detect_hmmsearch_chunking
-    output:
-        touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch.done")
-
-rule combine_hmmsearch:
-    input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch.done"
-    output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_combined.done"),
-        combined_file = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_combined.txt",
-    conda:
-        "pypy"
-    params:
-        output_directory = output_directory,
-        hmmsearch_folder = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch",
-    resources:
-        mem_mb = 50000,
-    shell:
-        """
-        #Combine and add line breaks between files linux code
-        find {params.hmmsearch_folder} -type f -print0 -name "*.txt" | xargs -0 cat >> {output.combined_file}
-        #Code to remove lines that start with #, and remove empty lines
-        sed -i '/^#/d' {output.combined_file}
-        sed -i '/^$/d' {output.combined_file}
-        """
-
-rule reformat_hmmsearch:
-    input:
-        combined_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_combined.done",
-        combined_file = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_combined.txt",
-    output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.done"),
-    conda:
-        "pypy"
-    params:
-        output_directory = output_directory
-    resources:
-        mem_mb = 50000,
-    shell:
-        """
-        pypy /home/n10461116/git/plover/testing/test_conversion.py --input {input.combined_file} --output {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --orthology {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv
-        """
-
-checkpoint explode_new_clusters:
-    input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.done"
-    output:
-        refined_clusters_chunks_folder = directory(f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/chunks"),
-    conda:
-        "pypy"
-    resources:
-        mem_mb = 350000
-    params:
-        output_directory = output_directory,
-        consensus_input = f"{output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/consensus.txt",
-        consensus_output = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.txt",
-    log: 
-        f"{output_directory}/" + "logs/3_all_shared_genes_seqs/explode_new_clusters.log"
-    shell:
-        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.1_original_clusters/hmmsearch_reformatted.csv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step hmm --map {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv --consensus-input {params.consensus_input} --consensus-output {params.consensus_output} &> {log}"
-
-def prepare_for_plms(wildcards):
-    checkpoint_output = checkpoints.explode_new_clusters.get(**wildcards).output[0]
-    refined_cluster_chunks = expand(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/"+"{refined_cluster_chunk}.done", refined_cluster_chunk = glob_wildcards(os.path.join(checkpoint_output, "{refined_cluster_chunk}.txt")).refined_cluster_chunk)
-    return [refined_cluster_chunk for refined_cluster_chunk in refined_cluster_chunks]
-
-rule refined_famsa:
-    input:
-        refined_cluster_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/chunks/"+"{refined_cluster_chunk}.txt"
-    output:
-        refined_aln_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/"+"{refined_cluster_chunk}.done")
+        cluster_chunk_aln_done = touch(f"{done_dir}/2_shared_genes_detection/alignments/"+"chunk_{homology_detection_chunk}.done")
     threads: 2
     resources:
-        mem_mb = 64000, # Very overkill... maybe ?
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000),
         runtime = "2d",
-    params:
-        output_directory = output_directory,
     conda:
         f"{snakemake_envs}/famsa.yml"
     shell:
-        'mkdir -p {output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/alignments && cat {input.refined_cluster_chunk} | parallel -j1 famsa {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/clusters/{{}}.faa {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/{{}}.aln'
+        """
+        cat {input.cluster_chunk} | parallel -j1 '
 
-rule refined_hmmbuild:
+        input_file={{}}
+
+        # Strip extension and path
+        basename_file_without_extension=$(basename "$input_file" | sed "s/\.[^.]*$//")
+
+        # Get first few characters for subfolder structure
+        folder1=${{basename_file_without_extension:0:2}}
+        folder2=${{basename_file_without_extension:2:2}}
+
+        # Determine output directories / subdirectories based on filenames.
+        if [[ ${{#basename_file_without_extension}} -lt 2 ]]; then
+            famsa_output_dir="{output_directory}/2_shared_genes_detection/plm/alignments"
+        elif [[ ${{#basename_file_without_extension}} -lt 4 ]]; then
+            famsa_output_dir="{output_directory}/2_shared_genes_detection/plm/alignments/$folder1"
+        else
+            famsa_output_dir="{output_directory}/2_shared_genes_detection/plm/alignments/$folder1/$folder2"
+        fi
+
+        # Make the subdirectories if necessary
+        mkdir -p "$famsa_output_dir"
+
+        output_file="$famsa_output_dir/${{basename_file_without_extension}}.aln"
+
+        # Skip if output file already exists
+        if [[ -s "$output_file" ]]; then
+            exit 0
+        fi
+
+        # Run famsa
+        famsa -t {threads} {{}} $output_file
+        '
+        """
+
+rule homology_detection_hmmbuild:
     input:
-        refined_aln_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/"+"{refined_cluster_chunk}.done",
-        refined_cluster_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/chunks/"+"{refined_cluster_chunk}.txt",
+        cluster_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt",
+        cluster_chunk_aln_done = f"{done_dir}/2_shared_genes_detection/alignments/"+"chunk_{homology_detection_chunk}.done",
     output:
-        refined_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/"+"{refined_cluster_chunk}.done")
-    conda:
-        "bretthmmer"
-    params:
-        output_directory = output_directory
+        cluster_chunk_hmmbuild_done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"chunk_{homology_detection_chunk}.done")
+    threads: 1
     resources:
-        mem_mb = 20000,
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000),
+        runtime = "2d",
+    conda:
+        f"bretthmmer"
     shell:
         """
-        mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms && cat {input.refined_cluster_chunk} | parallel -j1 'hmmbuild --amino {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/alignments/{{}}.aln'
+        cat {input.cluster_chunk} | parallel -j1 '
+
+        input_file={{}}
+
+        # Strip extension and path
+        basename_file_without_extension=$(basename "$input_file" | sed "s/\.[^.]*$//")
+
+        # Get first few characters for subfolder structure
+        folder1=${{basename_file_without_extension:0:2}}
+        folder2=${{basename_file_without_extension:2:2}}
+
+        # Determine output directories / subdirectories based on filenames.
+        if [[ ${{#basename_file_without_extension}} -lt 2 ]]; then
+            hmmbuild_output_dir="{output_directory}/2_shared_genes_detection/plm/hmms"
+            famsa_input_dir="{output_directory}/2_shared_genes_detection/plm/alignments"
+        elif [[ ${{#basename_file_without_extension}} -lt 4 ]]; then
+            hmmbuild_output_dir="{output_directory}/2_shared_genes_detection/plm/hmms/$folder1"
+            famsa_input_dir="{output_directory}/2_shared_genes_detection/plm/alignments/$folder1"
+        else
+            hmmbuild_output_dir="{output_directory}/2_shared_genes_detection/plm/hmms/$folder1/$folder2"
+            famsa_input_dir="{output_directory}/2_shared_genes_detection/plm/alignments/$folder1/$folder2"
+        fi
+
+        # Make the subdirectories if necessary
+        mkdir -p "$hmmbuild_output_dir"
+
+        output_file="$hmmbuild_output_dir/${{basename_file_without_extension}}.hmm"
+        famsa_input_file="$famsa_input_dir/${{basename_file_without_extension}}.aln"
+
+        # Skip if output file already exists
+        if [[ -s "$output_file" ]]; then
+            exit 0
+        fi
+
+        # Run hmmbuild
+        hmmbuild --amino $output_file $famsa_input_file
+        '
         """
 
-rule run_many_consensus_refined:
+rule homology_detection_hmmemit:
     input:
-        refined_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/"+"{refined_cluster_chunk}.done",
-        refined_cluster_chunk = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/chunks/"+"{refined_cluster_chunk}.txt",
+        cluster_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt",
+        cluster_chunk_hmmbuild_done = f"{done_dir}/2_shared_genes_detection/hmms/"+"chunk_{homology_detection_chunk}.done",
     output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/"+"{refined_cluster_chunk}.done")
-    conda:
-        "bretthmmer"
-    params:
-        output_directory = output_directory
+        cluster_chunk_hmmemit_done = touch(f"{done_dir}/2_shared_genes_detection/hmmemits/"+"chunk_{homology_detection_chunk}.done")
+    threads: 1
     resources:
-        mem_mb = 50000,
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000),
+        runtime = "2d",
+    conda:
+        f"bretthmmer"
     shell:
         """
-        mkdir -p {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses && cat {input.refined_cluster_chunk} | parallel -j1 'hmmemit -c {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmms/{{}}.hmm >> {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses/{{}}.consensus.txt'
+        cat {input.cluster_chunk} | parallel -j1 '
+
+        input_file={{}}
+
+        # Strip extension and path
+        basename_file_without_extension=$(basename "$input_file" | sed "s/\.[^.]*$//")
+
+        # Get first few characters for subfolder structure
+        folder1=${{basename_file_without_extension:0:2}}
+        folder2=${{basename_file_without_extension:2:2}}
+
+        # Determine output directories / subdirectories based on filenames.
+        if [[ ${{#basename_file_without_extension}} -lt 2 ]]; then
+            hmmemit_output_dir="{output_directory}/2_shared_genes_detection/plm/consensus_seqs"
+            hmmbuild_input_dir="{output_directory}/2_shared_genes_detection/plm/hmms"
+        elif [[ ${{#basename_file_without_extension}} -lt 4 ]]; then
+            hmmemit_output_dir="{output_directory}/2_shared_genes_detection/plm/consensus_seqs/$folder1"
+            hmmbuild_input_dir="{output_directory}/2_shared_genes_detection/plm/hmms/$folder1"
+        else
+            hmmemit_output_dir="{output_directory}/2_shared_genes_detection/plm/consensus_seqs/$folder1/$folder2"
+            hmmbuild_input_dir="{output_directory}/2_shared_genes_detection/plm/hmms/$folder1/$folder2"
+        fi
+
+        # Make the subdirectories if necessary
+        mkdir -p "$hmmemit_output_dir"
+
+        output_file="$hmmemit_output_dir/${{basename_file_without_extension}}.consensus"
+        hmmbuild_input_file="$hmmbuild_input_dir/${{basename_file_without_extension}}.hmm"
+
+        # Skip if output file already exists
+        if [[ -s "$output_file" ]]; then
+            exit 0
+        fi
+
+        # Run hmmbuild
+        hmmemit -c $hmmbuild_input_file > $output_file
+        '
         """
 
 rule intermediary_check_refined:
     input:
-        prepare_for_plms
+        detect_mmseqs2_clusters
     output:
-        touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/mini_consensus.done")
+        touch(f"{done_dir}/2_shared_genes_detection/all_conseus_seqs_emitted.done")
 
 rule combine_consensus_refined:
     input:
-        ancient(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/mini_consensus.done")
+        ancient(f"{done_dir}/2_shared_genes_detection/all_conseus_seqs_emitted.done")
     output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.done")
+        done = touch(f"{done_dir}/2_shared_genes_detection/all_consensus_seqs_combined.done")
     conda:
         "bretthmmer"
     params:
-        output_directory = output_directory,
-        consensus_folder = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensuses",
-        true_consensus = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.txt",
+        consensus_folder = f"{output_directory}/2_shared_genes_detection/plm/consensus_seqs",
+        true_consensus = f"{output_directory}/2_shared_genes_detection/plm/consensus.txt",
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 8, 8000),
     shell:
         """
-        find {params.consensus_folder} -type f -print0 -name "*.consensus.txt" | xargs -0 cat >> {params.true_consensus}
+        find {params.consensus_folder} -type f -print0 -name "*.consensus" | xargs -0 cat >> {params.true_consensus}
         """
 
 rule plm_cluster:
     input:
-        foldseek_done = f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.done",
+        consensus_seqs_combined = f"{done_dir}/2_shared_genes_detection/all_consensus_seqs_combined.done",
     output:
-        plm_cluster_done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster.done"),
+        plm_cluster_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster.done"),
     conda:
         "foldseek"
     params:
-        plm_dir = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster",
-        prostt5_dir = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/prostt5",
-        seq_db = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/db",
-        padded_seq_db = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/db_pad",
-        results_db = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/results_db",
-        output_tsv = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv",
-        consensus_file = f"{output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/consensus.txt",
+        plm_dir = f"{output_directory}/2_shared_genes_detection/plm/plm_cluster",
+        prostt5_dir = f"{output_directory}/2_shared_genes_detection/plm/plm_cluster/prostt5",
+        seq_db = f"{output_directory}/2_shared_genes_detection/plm/plm_cluster/db",
+        padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/plm_cluster/db_pad",
+        results_db = f"{output_directory}/2_shared_genes_detection/plm/plm_cluster/results_db",
+        output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_cluster/plm_clusters.tsv",
+        consensus_file = f"{output_directory}/2_shared_genes_detection/plm/consensus.txt",
     resources:
-        mem_mb = 500000,
-        gpus = 1,
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/consensus.txt', 5000, 8000),
+        gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
     threads: 1,
+    log:
+        f'{output_directory}/'+'logs/2_shared_genes_detection/plm_cluster.log'
     shell:
         """
-        # For simplicity, we are doing every plm clustering step in the same rule... using a gpu there is negligible impact on reliability.
         # Make folders
         rm -rf {params.plm_dir}
         mkdir -p {params.plm_dir}
@@ -331,37 +299,48 @@ rule plm_cluster:
         mkdir -p {params.results_db}
 
         # Download ProstT5
-        foldseek databases ProstT5 weights {params.prostt5_dir}
-        echo 'ProstT5 downloaded'
+        foldseek databases ProstT5 weights {params.prostt5_dir} &> {log}
+        echo 'ProstT5 downloaded' >> {log}
 
         # Create sequence database
-        foldseek createdb {params.consensus_file} {params.seq_db}/db --prostt5-model weights --gpu {resources.gpus} 
-        echo 'Database created'
+        if [[ {use_gpus} == "true" ]]; then
+            foldseek createdb {params.consensus_file} {params.seq_db}/db --prostt5-model weights --gpu {resources.gpus} >> {log}
+        else
+            foldseek createdb {params.consensus_file} {params.seq_db}/db --prostt5-model weights >> {log}
+        fi
+        echo 'Database created' >> {log}
 
         # Create padded sequence database
-        foldseek makepaddedseqdb {params.seq_db}/db {params.padded_seq_db}/db_pad 
-        echo 'Padded database created'
+        foldseek makepaddedseqdb {params.seq_db}/db {params.padded_seq_db}/db_pad >> {log}
+        echo 'Padded database created' >> {log}
 
         # Run foldseek search
-        foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp --gpu {resources.gpus}
-        echo 'Search done'
+        if [[ {use_gpus} == "true" ]]; then
+            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp --gpu {resources.gpus} >> {log}
+        else
+            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp >> {log}
+        fi
+        echo 'Search done' >> {log}
 
         # Run foldseek convertalis
-        foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} 
+        foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} >> {log}
         """
 
-rule explode_final_clusters:
+rule symlink_plm:
     input:
-        f"{output_directory}/done/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster.done"
+        f'{output_directory}/done/2_shared_genes_detection/plm_cluster.done'
     output:
-        done = touch(f"{output_directory}/done/3_all_shared_genes_seqs/explode_plm_clusters.done"),
-    conda:
-        "pypy"
-    resources:
-        mem_mb = 350000
+        done=touch(f'{done_dir}/3_final_homolog_clusters_symlink_plm.done'),
     params:
-        output_directory = output_directory
-    log:
-        f"{output_directory}/" + "logs/3_all_shared_genes_seqs/explode_final_clusters.log"
+        orthology_source = f'{output_directory}/2_shared_genes_detection/plm/plm_cluster/plm_clusters.tsv',
+        orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
     shell:
-        "pypy {explode_clusters} --clusters {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv --proteome {params.output_directory}/1_proteomes.fasta --output-directory {params.output_directory}/3_all_shared_genes_seqs --multi-copy {multi_copy_option} --step plm --map {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/hmm_to_genes.tsv --plm-map2 {params.output_directory}/3_all_shared_genes_seqs/3.2_refined_clusters/plm_cluster/plm_clusters.tsv --plm-map1 {params.output_directory}/2_shared_genes_detection/orthology_cluster.tsv &> {log}" 
+        """
+        ln -nsf {params.orthology_source} {params.orthology_target}
+        """
+
+rule homology_detection_finished:
+    input:
+        determine_if_fast_or_full_homology_detection
+    output:
+        touch(f'{done_dir}/3_final_homolog_clusters.done')

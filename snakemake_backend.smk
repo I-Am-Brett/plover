@@ -57,9 +57,9 @@ if not isinstance(multi_copy_genes, bool):
     exit(1)
 
 # gpus
-gpus = config.get('gpus', False)  # Default: False
-if not isinstance(gpus, bool):
-    raise ValueError("gpus must be true or false")
+use_gpus = config.get('use_gpus', False)  # Default: False
+if not isinstance(use_gpus, bool):
+    raise ValueError("use_gpus must be true or false")
     exit(1)
 
 # organism_group
@@ -95,7 +95,7 @@ print(f"gene_tree_tool: {gene_tree_tool}.")
 print(f"gene_prediction_tool: {gene_prediction_tool}.")
 print(f"homology_search: {homology_search}.")
 print(f"multi_copy_genes: {multi_copy_genes}.")
-print(f"gpus: {gpus}.")
+print(f"gpus: {use_gpus}.")
 print(f"organism_group: {organism_group}.")
 print(f"max_chunks: {max_chunks}.\n")       
 
@@ -141,6 +141,20 @@ def get_mem_mb_crawler(wildcards, input, root_path, extension, multiplier, defau
                 total_size += current_size
     # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
     return max(int(math.ceil((total_size * multiplier) / (1024 * 1024))), default)
+
+def get_mem_mb_single_file(wildcards, input, filepath, multiplier, default):
+    # Identify how much RAM is needed for this particular chunk
+    current_size = os.path.getsize(filepath)
+    # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
+    return max(int(math.ceil((current_size * multiplier) / (1024 * 1024))), default)
+
+def get_gpu_count(wildcards, input, use_gpus):
+    # Identify how many GPUs are needed for this particular chunk
+    if use_gpus:
+        gpu_count = 1
+    else:
+        gpu_count = 0
+    return gpu_count
 
 ###############################
 ##### IMPORT PLOVER MODULES #####
