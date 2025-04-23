@@ -31,7 +31,7 @@ rule explode_chosen_genes:
         done=f"{done_dir}/4_reduce_gene_families.done",
     output:
         done=touch(f'{done_dir}/5_chosen_shared_genes/exploded.done'),
-        cluster_dir = f'{output_directory}/5_chosen_shared_genes/clusters',
+        cluster_dir = directory(f'{output_directory}/5_chosen_shared_genes/clusters'),
     params:
         proteomes = f"{output_directory}/1_proteomes.fasta",
         clusters = f"{output_directory}/3_final_homolog_clusters.tsv",

@@ -68,13 +68,14 @@ if __name__ == '__main__':
     # Read the clusters file
     clusters_df = pl.read_csv(args.clusters, separator='\t', has_header=False)
     clusters_df.columns = ['cluster', 'gene']
-
+    print(clusters_df.head())
     # Create a dictionary to hold the chosen gene clusters
     cluster_gene_dict = defaultdict(list)
     for row in clusters_df.iter_rows(named=True):
-        if row['cluster'] in chosen_genes:
-            cluster_gene_dict[row['cluster']].append(row['gene'])
-    
+        if str(row['cluster']) in chosen_genes:
+            cluster_gene_dict[str(row['cluster'])].append(row['gene'])
+    print(cluster_gene_dict)
+
     # Read the proteome file
     name_to_seq = {}
     with open(args.proteome) as f:

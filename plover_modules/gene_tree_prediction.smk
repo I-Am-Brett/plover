@@ -1,127 +1,192 @@
 validate_gene_trees = f'{snakemake_dir}/gene_tree_prediction/validate_trees.r'
 
 def detect_groups(wildcards):
-    checkpoint_output = checkpoints.create_chunks.get(**wildcards).output[0]
-    if gene_tree_type == 'iqtree':
-        chunks = expand(f"{output_directory}/done/8_gene_trees_done/iqtree_" + "{chunk}.done", chunk = glob_wildcards(os.path.join(checkpoint_output, "{chunk}")).chunk)
-    else:
-        chunks = expand(f"{output_directory}/done/8_gene_trees_done/fasttree_" + "{chunk}.done", chunk = glob_wildcards(os.path.join(checkpoint_output, "{chunk}")).chunk)
-    return [chunk for chunk in chunks if chunk != '.snakemake_timestamp']
+    checkpoint_output = checkpoints.make_gene_cluster_reduction_chunks.get(**wildcards).output[0]
+    gene_cluster_reduction_chunks = expand(f"{done_dir}/8_gene_trees/" + "{gene_cluster_reduction_chunk}.done", gene_cluster_reduction_chunk = glob_wildcards(os.path.join(checkpoint_output, f"chunk_"+"{gene_cluster_reduction_chunk}.txt")).gene_cluster_reduction_chunk)
+    return [gene_cluster_reduction_chunk for gene_cluster_reduction_chunk in gene_cluster_reduction_chunks]
 
 rule align_clusters:
     input:
-        unaligned_files = f"{output_directory}/5.5_chosen_shared_genes_chunks/" + "{chunk}"
+        unaligned_file = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
     output:
-        done = touch(f'{output_directory}/done/6_alignments_done/'+'{chunk}.done'),
+        done = touch(f'{done_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.done'),
     conda:
         f"{snakemake_envs}/famsa.yml" 
     threads: 2
     resources:
-        mem_mb = 32000, # Very overkill... maybe ?
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
         runtime = "2d",
-    log:
-        f'{output_directory}/'+'logs/6_alignments/{chunk}'
     benchmark:
-        f'{output_directory}/'+'benchmarks/6_alignments/{chunk}.txt'
-    params:
-        output_directory = output_directory,
+        f'{benchmarks_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
         """
-        mkdir -p {params.output_directory}/6_alignments
-        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 'famsa -t {threads} {params.output_directory}/5_chosen_shared_genes/{{}} {params.output_directory}/6_alignments/{{}}.aln &> {log}_{{}}.log'
+        cat {input.unaligned_file} | parallel -j1 '
+
+        input_file={{}}
+
+        # Strip extension and path
+        basename_file_without_extension=$(basename "$input_file" | sed "s/\.[^.]*$//")
+
+        # Get first few characters for subfolder structure
+        folder1=${{basename_file_without_extension:0:2}}
+        folder2=${{basename_file_without_extension:2:2}}
+
+        # Determine output directories / subdirectories based on filenames.
+        if [[ ${{#basename_file_without_extension}} -lt 2 ]]; then
+            famsa_output_dir="{output_directory}/6_alignments"
+        elif [[ ${{#basename_file_without_extension}} -lt 4 ]]; then
+            famsa_output_dir="{output_directory}/6_alignments/$folder1"
+        else
+            famsa_output_dir="{output_directory}/6_alignments/$folder1/$folder2"
+        fi
+
+        # Make the subdirectories if necessary
+        mkdir -p "$famsa_output_dir"
+
+        output_file="$famsa_output_dir/${{basename_file_without_extension}}.aln"
+
+        # Skip if output file already exists
+        if [[ -s "$output_file" ]]; then
+            exit 0
+        fi
+
+        # Run famsa
+        famsa -t {threads} {{}} $output_file
+        '
         """ 
 
-rule bmge:
+rule trim_gene_family_alignments:
     input:
-        f'{output_directory}/done/6_alignments_done/'+'{chunk}.done',
+        cluster_chunk = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
+        aln_done = f"{done_dir}/6_alignments/" + '{gene_cluster_reduction_chunk}.done',
     output:
-        touch(f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done'),
+        touch(f'{done_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.done'),
     conda:
         f"{snakemake_envs}/bmge-v1.12.yml"
-    log:
-        f"{output_directory}/logs/7_alignment_trimming/"+"{chunk}"
     benchmark:
-        f'{output_directory}/'+'benchmarks/7_alignment_trimming/{chunk}.txt'
+        f'{benchmarks_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.txt'
     resources:
-        mem_mb = 8000,
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
         runtime = "2d"
-    params:
-        output_directory = output_directory,
     shell:
         """
-        mkdir -p {params.output_directory}/7_alignment_trimming
-        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
-            bmge -i {params.output_directory}/6_alignments/{{}}.aln -of {params.output_directory}/7_alignment_trimming/{{}}.bmge -t AA -m BLOSUM30 -h 0.8 &> {log}_{{}}.log
-            if [ ! -s {params.output_directory}/7_alignment_trimming/{{}}.bmge ]; then
-                echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge is empty. Copying original..." >> {log}_{{}}.log
-                cp {params.output_directory}/6_alignments/{{}}.aln {params.output_directory}/7_alignment_trimming/{{}}.bmge
+        cat {input.cluster_chunk} | parallel -j1 '
+        input_file={{}}
+
+        # Strip extension and path
+        basename_file_without_extension=$(basename "$input_file" | sed "s/\.[^.]*$//")
+
+        # Get first few characters for subfolder structure
+        folder1=${{basename_file_without_extension:0:2}}
+        folder2=${{basename_file_without_extension:2:2}}
+
+        # Determine output directories / subdirectories based on filenames.
+        if [[ ${{#basename_file_without_extension}} -lt 2 ]]; then
+            bmge_output_dir="{output_directory}/7_alignment_trimming"
+            famsa_input_file="{output_directory}/6_alignments/${{basename_file_without_extension}}.aln"
+        elif [[ ${{#basename_file_without_extension}} -lt 4 ]]; then
+            bmge_output_dir="{output_directory}/7_alignment_trimming/$folder1"
+            famsa_input_file="{output_directory}/6_alignments/$folder1/${{basename_file_without_extension}}.aln"
+        else
+            bmge_output_dir="{output_directory}/7_alignment_trimming/$folder1/$folder2"
+            famsa_input_file="{output_directory}/6_alignments/$folder1/$folder2/${{basename_file_without_extension}}.aln"
+        fi
+
+        # Make the subdirectories if necessary
+        mkdir -p "$bmge_output_dir"
+
+        output_file="$bmge_output_dir/${{basename_file_without_extension}}.bmge"
+
+        # Skip if output file already exists
+        if [[ -s "$output_file" ]]; then
+            exit 0
+        fi
+
+        # Run BMGE iteratively. Starting with -h score of 0.4, 0.6, 0.8, then 1. After each iteration, check if the output file has fewer headers (>) than the input file. If so, continue to retry. If it has the same headers, break the loop. If we go through all the values and still have fewer headers, just copy the input file to the output file.
+        for h in 0.4 0.6 0.8 1; do
+            echo "Running BMGE with -h $h"
+            bmge -i $famsa_input_file -of $output_file -h $h -t AA -m BLOSUM30
+            if [[ $(grep -c "^>" $output_file) -eq $(grep -c "^>" $famsa_input_file) ]]; then
+                break
             fi
+            if [[ $h == 1 ]]; then
+                cp $famsa_input_file $output_file
+            fi
+        done
         '
         """
 
-rule gene_trees_iqtree:
+rule predict_gene_trees:
     input:
-        f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done',
+        cluster_chunk = f'{output_directory}/5_chosen_shared_genes/chunks/chunk_' + '{gene_cluster_reduction_chunk}.txt',
+        done = f'{done_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.done',
     output:
-        touch(f'{output_directory}/done/8_gene_trees_done/iqtree_'+'{chunk}.done'),
+        touch(f'{done_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.done'),
     conda:
         f"{snakemake_envs}/gene_trees.yml"
     threads: 1
     resources:
-        mem_mb = 320000,
-    log:
-        f'{output_directory}/'+'logs/8_gene_trees/{chunk}'
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
     benchmark:
-        f'{output_directory}/'+'benchmarks/8_gene_trees/{chunk}.txt'
-    params:
-        output_directory = output_directory,
+        f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
         """
-        mkdir -p {params.output_directory}/8_gene_trees
-        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
-            if [[ ! -s {params.output_directory}/7_alignment_trimming/{{}}.bmge ]]; then
-                echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge is empty. Skipping..." &> {log}_{{}}.log
-            else
-                if [[ $(grep -c "^>" {params.output_directory}/7_alignment_trimming/{{}}.bmge) -lt 4 ]]; then
-                    echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge has fewer than 4 sequences. Skipping..." &> {log}_{{}}.log
-                else
-                    if [[ ! -f {params.output_directory}/8_gene_trees/{{}}.contree ]]; then
-                        iqtree -st AA -s {params.output_directory}/7_alignment_trimming/{{}}.bmge -keep-ident -nt {threads} -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre {params.output_directory}/8_gene_trees/{{}} &> {log}_{{}}.log
-                    fi
-                fi
-            fi
-        '
-        """
+        cat {input.cluster_chunk} | parallel -j1 '
 
-rule gene_trees_fasttree:
-    input:
-        f'{output_directory}/done/7_alignment_trimming_done/'+'{chunk}.done',
-    output:
-        touch(f'{output_directory}/done/8_gene_trees_done/fasttree_'+'{chunk}.done'),
-    conda:
-        f"{snakemake_envs}/gene_trees.yml"
-    threads: 1
-    resources:
-        mem_mb = 240000,
-    log:
-        f'{output_directory}/'+'logs/8_gene_trees/{chunk}'
-    benchmark:
-        f'{output_directory}/'+'benchmarks/8_gene_trees/{chunk}.txt'
-    params:
-        output_directory = output_directory,
-    shell:
-        """
-        mkdir -p {params.output_directory}/8_gene_trees
-        cat {params.output_directory}/5.5_chosen_shared_genes_chunks/{wildcards.chunk} | parallel -j1 '
-            if [[ ! -s {params.output_directory}/7_alignment_trimming/{{}}.bmge ]]; then
-                echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge is empty. Skipping..." &> {log}_{{}}.log
+        input_file={{}}
+
+        # Strip extension and path
+        basename_file_without_extension=$(basename "$input_file" | sed "s/\.[^.]*$//")
+
+        # Get first few characters for subfolder structure
+        folder1=${{basename_file_without_extension:0:2}}
+        folder2=${{basename_file_without_extension:2:2}}
+
+        # Determine output directories / subdirectories based on filenames.
+        if [[ ${{#basename_file_without_extension}} -lt 2 ]]; then
+            gene_tree_output_dir="{output_directory}/8_gene_trees"
+            bmge_input_file="{output_directory}/7_alignment_trimming/${{basename_file_without_extension}}.bmge"
+        elif [[ ${{#basename_file_without_extension}} -lt 4 ]]; then
+            gene_tree_output_dir="{output_directory}/8_gene_trees/$folder1"
+            bmge_input_file="{output_directory}/7_alignment_trimming/$folder1/${{basename_file_without_extension}}.bmge"
+        else
+            gene_tree_output_dir="{output_directory}/8_gene_trees/$folder1/$folder2"
+            bmge_input_file="{output_directory}/7_alignment_trimming/$folder1/$folder2/${{basename_file_without_extension}}.bmge"
+        fi
+
+        # Make the subdirectories if necessary
+        mkdir -p "$gene_tree_output_dir"
+
+        output_prefix="$gene_tree_output_dir/${{basename_file_without_extension}}"
+        output_file="$output_prefix.contree"
+
+        # Skip if output file already exists
+        if [[ -s "$output_file" ]]; then
+            exit 0
+        fi
+
+        # If gene_tree_tool == "auto", get the filesize of the input file. If it is more than 0.5MB, use FastTree, otherwise use iqtree
+        if [[ "{gene_tree_tool}" == "auto" ]]; then
+            bmge_input_file_size=$(stat -c%s "$bmge_input_file")
+            if [[ $bmge_input_file_size -gt 500000 ]]; then
+                gene_tree_strategy="fasttree"
             else
-                if [[ $(grep -c "^>" {params.output_directory}/7_alignment_trimming/{{}}.bmge) -lt 4 ]]; then
-                    echo "File {params.output_directory}/7_alignment_trimming/{{}}.bmge has fewer than 4 sequences. Skipping..." &> {log}_{{}}.log
-                else
-                    fasttree {params.output_directory}/7_alignment_trimming/{{}}.bmge > {params.output_directory}/8_gene_trees/{{}}.contree 2> {log}_{{}}.log 
-                fi
+                gene_tree_strategy="iqtree"
             fi
+        else
+            gene_tree_strategy="{gene_tree_tool}"
+        fi
+
+        if [[ $gene_tree_strategy == "fasttree" ]]; then
+            fasttree $bmge_input_file > $output_file
+        elif [[ $gene_tree_strategy == "iqtree" ]]; then
+            unique_count=$(tr "\n" " " < "$bmge_input_file" | sed $"s/>/\\\n>/g" | grep -v "^>" | tr -d " " | sort | uniq | wc -l)
+            if [[ "$unique_count" -ge 4 ]]; then
+                iqtree -st AA -s "$bmge_input_file" -keep-ident -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
+            else
+                iqtree -st AA -s "$bmge_input_file" -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
+            fi
+        fi
         '
         """
 
@@ -141,10 +206,9 @@ rule refine_gene_tree_folder:
     threads: 1,
     shell:
         """
-        tar --exclude='*.contree' --exclude='gene_tree_support.tar.gz' -czvf {output_directory}/8_gene_trees/gene_tree_support.tar.gz {output_directory}/8_gene_trees && \
-        find {output_directory}/8_gene_trees -type f -not -name '*.contree' -not -name 'gene_tree_support.tar.gz' -delete
+        tar --exclude='*.contree' -czvf {output_directory}/8_gene_tree_support.tar.gz -C {output_directory} 8_gene_trees
+        find {output_directory}/8_gene_trees -type f -not -name '*.contree' -delete
         """
-#        find {output_directory}/8_gene_trees -type f -not -name '*.contree' -not -name 'gene_tree_support.tar.gz' -delete    
 
 rule validate_gene_trees:
     input:

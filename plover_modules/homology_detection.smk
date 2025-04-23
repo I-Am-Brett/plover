@@ -51,7 +51,7 @@ rule explode_mmseqs2_seqs:
         mmseqs2_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         mmseqs2_done = f'{done_dir}/2_shared_genes_detection/mmseqs2.done',
     output:
-        clusters_dir = f"{output_directory}/2_shared_genes_detection/plm/clusters",
+        clusters_dir = directory(f"{output_directory}/2_shared_genes_detection/plm/clusters"),
         consensus_file = f"{output_directory}/2_shared_genes_detection/plm/consensus.txt",
         clusters_done = touch(f"{done_dir}/2_shared_genes_detection/explode_mmseqs2_seqs.done"),
     log:
@@ -98,7 +98,7 @@ rule homology_detection_alignment:
         cluster_chunk_aln_done = touch(f"{done_dir}/2_shared_genes_detection/alignments/"+"chunk_{homology_detection_chunk}.done")
     threads: 2
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
         runtime = "2d",
     conda:
         f"{snakemake_envs}/famsa.yml"

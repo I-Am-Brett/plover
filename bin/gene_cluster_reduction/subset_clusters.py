@@ -40,6 +40,7 @@ def logging_tqdm(iterable, desc="Processing", **kwargs):
 def make_initial_matrix(gene_dataframe, fasta_files, multi_copy):
     # Read the fasta files and update 1. a dictionary of genes (files) with the species in each gene, and 2, a dictionary of species with the genes they contain
     gene_dict = defaultdict(list)
+    gene_count = defaultdict(int)
     species_set = set()
     multi_copy_genes = set()
 
@@ -49,6 +50,7 @@ def make_initial_matrix(gene_dataframe, fasta_files, multi_copy):
     gene_dataframe[0] = gene_dataframe[0].astype(str)
     gene_dataframe = gene_dataframe[gene_dataframe[0].isin(fasta_files)]
     for gene, species in logging_tqdm(gene_dataframe.itertuples(index=False), total=len(gene_dataframe), desc='Mapping species to gene clusters'):
+        gene_count[gene] += 1
         species_name = species.split('_')[0]
         if species_name in gene_dict[gene]:
             multi_copy_genes.add(gene)
@@ -60,6 +62,15 @@ def make_initial_matrix(gene_dataframe, fasta_files, multi_copy):
         for gene in multi_copy_genes:
             del gene_dict[gene]
         logging.info(f"Removed {len(multi_copy_genes)} multi-copy genes from the matrix")
+
+    # Delete any gene families with 3 or fewer genes
+    to_remove = []
+    for gene_family, count in gene_count.items():
+        if count <= 3:
+            to_remove.append(gene_family)
+    for gene_family in to_remove:
+        del gene_dict[gene_family]
+
 
     # Create a list of all species and a list of all genes
     species = list(species_set)

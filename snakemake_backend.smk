@@ -156,6 +156,16 @@ def get_gpu_count(wildcards, input, use_gpus):
         gpu_count = 0
     return gpu_count
 
+def get_threads_chunk(wildcards, input, threshold, default):
+    # Identify how many threads are needed for this particular chunk
+    largest_size = 0
+    for filepath in input:
+        current_size = os.path.getsize(filepath)
+        if current_size > largest_size:
+            largest_size = current_size
+    # Return the (largest_size / {threshold}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
+    return min(max(int(math.ceil(largest_size / threshold)), default), 32)  # Limit to a maximum of 32 threads
+
 ###############################
 ##### IMPORT PLOVER MODULES #####
 ###############################
