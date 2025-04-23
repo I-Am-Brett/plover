@@ -51,7 +51,7 @@ rule explode_mmseqs2_seqs:
         mmseqs2_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         mmseqs2_done = f'{done_dir}/2_shared_genes_detection/mmseqs2.done',
     output:
-        clusters_dir = directory(f"{output_directory}/2_shared_genes_detection/plm/clusters"),
+        clusters_dir = f"{output_directory}/2_shared_genes_detection/plm/clusters",
         consensus_file = f"{output_directory}/2_shared_genes_detection/plm/consensus.txt",
         clusters_done = touch(f"{done_dir}/2_shared_genes_detection/explode_mmseqs2_seqs.done"),
     log:
