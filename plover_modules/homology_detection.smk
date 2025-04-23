@@ -93,18 +93,18 @@ def detect_mmseqs2_clusters(wildcards):
 
 rule homology_detection_alignment:
     input:
-        cluster_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt"
+        homology_detection_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt"
     output:
         cluster_chunk_aln_done = touch(f"{done_dir}/2_shared_genes_detection/alignments/"+"chunk_{homology_detection_chunk}.done")
     threads: 2
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000, "homology_detection_chunk"),
         runtime = "2d",
     conda:
         f"{snakemake_envs}/famsa.yml"
     shell:
         """
-        cat {input.cluster_chunk} | parallel -j1 '
+        cat {input.homology_detection_chunk} | parallel -j1 '
 
         input_file={{}}
 
@@ -141,19 +141,19 @@ rule homology_detection_alignment:
 
 rule homology_detection_hmmbuild:
     input:
-        cluster_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt",
+        homology_detection_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt",
         cluster_chunk_aln_done = f"{done_dir}/2_shared_genes_detection/alignments/"+"chunk_{homology_detection_chunk}.done",
     output:
         cluster_chunk_hmmbuild_done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"chunk_{homology_detection_chunk}.done")
     threads: 1
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000, "homology_detection_chunk"),
         runtime = "2d",
     conda:
         f"bretthmmer"
     shell:
         """
-        cat {input.cluster_chunk} | parallel -j1 '
+        cat {input.homology_detection_chunk} | parallel -j1 '
 
         input_file={{}}
 
@@ -194,19 +194,19 @@ rule homology_detection_hmmbuild:
 
 rule homology_detection_hmmemit:
     input:
-        cluster_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt",
+        homology_detection_chunk = f"{output_directory}/2_shared_genes_detection/plm/chunks/chunk_"+"{homology_detection_chunk}.txt",
         cluster_chunk_hmmbuild_done = f"{done_dir}/2_shared_genes_detection/hmms/"+"chunk_{homology_detection_chunk}.done",
     output:
         cluster_chunk_hmmemit_done = touch(f"{done_dir}/2_shared_genes_detection/hmmemits/"+"chunk_{homology_detection_chunk}.done")
     threads: 1
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 12000, "homology_detection_chunk"),
         runtime = "2d",
     conda:
         f"bretthmmer"
     shell:
         """
-        cat {input.cluster_chunk} | parallel -j1 '
+        cat {input.homology_detection_chunk} | parallel -j1 '
 
         input_file={{}}
 

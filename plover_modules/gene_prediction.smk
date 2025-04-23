@@ -37,7 +37,7 @@ rule gene_prediction:
         "prokka"
     threads: 1
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 16, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 16, 4000, "gene_prediction_chunk"),
         runtime = "2d",
     log:
         directory(f'{log_dir}/0_gene_prediction/gene_prediction_'+'{gene_prediction_chunk}')

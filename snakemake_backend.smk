@@ -120,13 +120,21 @@ benchmarks_dir = f'{output_directory}/benchmarks'
 
 create_chunks = f'{snakemake_dir}/misc/make_chunks.py'
 
-def get_mem_mb_chunk(wildcards, input, multiplier, default):
-    # Identify how much RAM is needed for this particular chunk
+def get_largest_size(chunk_filepath):
     largest_size = 0
-    for filepath in input:
-        current_size = os.path.getsize(filepath)
-        if current_size > largest_size:
-            largest_size = current_size
+    with open(chunk_filepath, 'r') as f:
+        for line in f:
+            current_size = os.path.getsize(line.strip())
+            if current_size > largest_size:
+                largest_size = current_size
+    return largest_size
+
+def get_mem_mb_chunk(wildcards, input, multiplier, default, input_name):
+    try:
+        chunk_file = getattr(input, input_name)
+    except AttributeError:
+        raise ValueError(f"Input {input_name} not found in {input}. Available inputs: {list(input.keys())}")
+    largest_size = get_largest_size(chunk_file)
     # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
     return max(int(math.ceil((largest_size * multiplier) / (1024 * 1024))), default)
 
@@ -156,15 +164,13 @@ def get_gpu_count(wildcards, input, use_gpus):
         gpu_count = 0
     return gpu_count
 
-def get_threads_chunk(wildcards, input, threshold, default):
+def get_threads_chunk(wildcards, input, threshold, default, input_name):
     # Identify how many threads are needed for this particular chunk
-    largest_size = 0
-    for filepath in input:
-        current_size = os.path.getsize(filepath)
-        if current_size > largest_size:
-            largest_size = current_size
+    chunk_file = getattr(input, input_name)
+    largest_size = get_largest_size(chunk_file)
+    largest_size_mb = largest_size / (1024 * 1024)
     # Return the (largest_size / {threshold}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
-    return min(max(int(math.ceil(largest_size / threshold)), default), 32)  # Limit to a maximum of 32 threads
+    return min(max(int(math.ceil(largest_size_mb / threshold)), default), 32)  # Limit to a maximum of 32 threads
 
 ###############################
 ##### IMPORT PLOVER MODULES #####

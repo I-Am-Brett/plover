@@ -7,20 +7,20 @@ def detect_groups(wildcards):
 
 rule align_clusters:
     input:
-        unaligned_file = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
+        gene_cluster_reduction_chunk = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
     output:
         done = touch(f'{done_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.done'),
     conda:
         f"{snakemake_envs}/famsa.yml" 
     threads: 2
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000, "gene_cluster_reduction_chunk"),
         runtime = "2d",
     benchmark:
         f'{benchmarks_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
         """
-        cat {input.unaligned_file} | parallel -j1 '
+        cat {input.gene_cluster_reduction_chunk} | parallel -j1 '
 
         input_file={{}}
 
@@ -57,7 +57,7 @@ rule align_clusters:
 
 rule trim_gene_family_alignments:
     input:
-        cluster_chunk = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
+        gene_cluster_reduction_chunk = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
         aln_done = f"{done_dir}/6_alignments/" + '{gene_cluster_reduction_chunk}.done',
     output:
         touch(f'{done_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.done'),
@@ -66,11 +66,11 @@ rule trim_gene_family_alignments:
     benchmark:
         f'{benchmarks_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.txt'
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000, "gene_cluster_reduction_chunk"),
         runtime = "2d"
     shell:
         """
-        cat {input.cluster_chunk} | parallel -j1 '
+        cat {input.gene_cluster_reduction_chunk} | parallel -j1 '
         input_file={{}}
 
         # Strip extension and path
@@ -118,20 +118,20 @@ rule trim_gene_family_alignments:
 
 rule predict_gene_trees:
     input:
-        cluster_chunk = f'{output_directory}/5_chosen_shared_genes/chunks/chunk_' + '{gene_cluster_reduction_chunk}.txt',
+        gene_cluster_reduction_chunk = f'{output_directory}/5_chosen_shared_genes/chunks/chunk_' + '{gene_cluster_reduction_chunk}.txt',
         done = f'{done_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.done',
     output:
         touch(f'{done_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.done'),
     conda:
         f"{snakemake_envs}/gene_trees.yml"
-    threads: 1
+    threads: lambda wildcards, input: get_threads_chunk(wildcards, input, 0.5, 1, "gene_cluster_reduction_chunk"),
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000, "gene_cluster_reduction_chunk"),
     benchmark:
         f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
         """
-        cat {input.cluster_chunk} | parallel -j1 '
+        cat {input.gene_cluster_reduction_chunk} | parallel -j1 '
 
         input_file={{}}
 
