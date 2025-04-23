@@ -12,7 +12,6 @@ import os
 import polars as pl
 from collections import defaultdict, Counter
 import pandas as pd
-import networkx as nx
 from tqdm import tqdm
 
 sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path

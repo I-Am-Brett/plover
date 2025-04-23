@@ -1,4 +1,5 @@
 explode_clusters = f'{snakemake_dir}/homology_detection/explode_clusters.py'
+reformat_clusters = f'{snakemake_dir}/homology_detection/reformat_plm_clusters.py'
 
 checkpoint mmseqs2_orthology_cluster:
     input:
@@ -326,13 +327,33 @@ rule plm_cluster:
         foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} >> {log}
         """
 
+rule reformat_plm_clusters:
+    input:
+        f'{done_dir}/2_shared_genes_detection/plm_cluster.done'
+    output:
+        done=touch(f'{done_dir}/2_shared_genes_detection/plm_cluster_reformat.done'),
+    conda:
+        "pypy"
+    params:
+        starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
+        plm_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_cluster/plm_clusters.tsv',
+        output_csv = f'{output_directory}/2_shared_genes_detection/plm/filtered_plm_search.csv',
+        output_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_homolog_clusters.tsv',
+    threads: 1,
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_cluster/plm_clusters.tsv', 160, 4000),
+    shell:
+        """
+        python {reformat_clusters} --input {params.plm_clusters} --starting-clusters {params.starting_clusters} --output-clusters {params.output_clusters} --output-csv {params.output_csv}
+        """
+
 rule symlink_plm:
     input:
-        f'{output_directory}/done/2_shared_genes_detection/plm_cluster.done'
+        f'{done_dir}/2_shared_genes_detection/plm_cluster_reformat.done'
     output:
         done=touch(f'{done_dir}/3_final_homolog_clusters_symlink_plm.done'),
     params:
-        orthology_source = f'{output_directory}/2_shared_genes_detection/plm/plm_cluster/plm_clusters.tsv',
+        orthology_source = f'{output_directory}/2_shared_genes_detection/plm/plm_homolog_clusters.tsv',
         orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
     shell:
         """
