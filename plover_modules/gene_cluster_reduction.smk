@@ -1,65 +1,70 @@
 subset_clusters = f'{snakemake_dir}/gene_cluster_reduction/subset_clusters.py'
-filter_orfs_py = f'{snakemake_dir}/gene_cluster_reduction/overlapping_orfs.py'
-create_chunks = f'{snakemake_dir}/gene_cluster_reduction/create_chunks.py'
+explode_chosen_genes = f'{snakemake_dir}/gene_cluster_reduction/explode_chosen_genes.py'
+#filter_orfs_py = f'{snakemake_dir}/gene_cluster_reduction/overlapping_orfs.py'
 
 rule reduce_cluster_count_choosing:
     input:
-        plm_done = f"{output_directory}/done/3_all_shared_genes_seqs/explode_plm_clusters.done",
+        plm_done = f"{done_dir}/3_final_homolog_clusters.done",
     output:
-        chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
-        done=touch(f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'),
+        chosen_paths=f'{output_directory}/4_reduce_gene_families/orthology_clusters_subset',
+        done=touch(f"{done_dir}/4_reduce_gene_families.done"),
     conda:
         f"pypy"
     log:
-        f'{output_directory}/'+'logs/4_reduce_count_of_genes_for_analysis.log'
+        f'{log_dir}/4_reduce_gene_families.log'
     resources:
         runtime = "2d",
-        mem_mb = 350000, #Bacilli used ~30GB so this is overkill but at least it won't crash
+        mem_mb = 350000, 
     threads:
         1
     params:
-        cluster_dir = f'{output_directory}/3_all_shared_genes_seqs/3.3_final_clusters/clusters',
-        cluster_file = f'{output_directory}/3_all_shared_genes_seqs/3.3_final_clusters/plm_to_genes.tsv',
+        cluster_file = f'{output_directory}/3_final_homolog_clusters.tsv',
         min_genes = min_genes,
     shell:
         """
-        pypy {subset_clusters} --cluster-file {params.cluster_file} --cluster-fasta-files {params.cluster_dir} --min-covers {params.min_genes} --output-directory {output_directory} 2> {log}
+        pypy {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} 2> {log}
         """
 
-rule reduce_cluster_count_softlink:
+rule explode_chosen_genes:
     input:
-        chosen_paths=f'{output_directory}/4_reduce_count_of_genes_for_analysis/orthology_clusters_subset',
-        done=f'{output_directory}/done/4_reduce_count_of_genes_for_analysis.done'
+        chosen_paths=f'{output_directory}/4_reduce_gene_families/orthology_clusters_subset',
+        done=f"{done_dir}/4_reduce_gene_families.done",
     output:
-        done=touch(f'{output_directory}/done/5_chosen_shared_genes.done'),
-        cluster_dir = directory(f'{output_directory}/5_chosen_shared_genes'),
+        done=touch(f'{done_dir}/5_chosen_shared_genes/exploded.done'),
+        cluster_dir = f'{output_directory}/5_chosen_shared_genes/clusters',
+    params:
+        proteomes = f"{output_directory}/1_proteomes.fasta",
+        clusters = f"{output_directory}/3_final_homolog_clusters.tsv",
     conda:
         "pypy"
+    log:
+        f'{log_dir}/5_chosen_shared_genes/explode.log'
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f"{output_directory}/1_proteomes.fasta", 16, 4000),
+        runtime = "2d",
     shell:
         """
         mkdir -p {output.cluster_dir}
-        parallel -j1 'ln -nsf {{}} {output.cluster_dir}/$(basename {{}})' :::: {input.chosen_paths}
+        python {explode_chosen_genes} --input {input.chosen_paths} --output {output.cluster_dir} --proteome {params.proteomes} --clusters {params.clusters} &> {log} 
         """
 
-# rule filter_out_overlapping_orfs:
-#     input:
-#         cluster_dir = f'{output_directory}/5_chosen_shared_genes'
-#     output:
-#         cluster_dir = directory(f'{output_directory}/done/5_overlapping_orfs_filtered.done')
-#     conda:
-#         f"pypy"
-#     shell:
-#         "python {filter_orfs_py} --input {input.cluster_dir} --output {output.cluster_dir} --chunk-size 400"
-
-checkpoint create_chunks:
+checkpoint make_gene_cluster_reduction_chunks:
     input:
-        done_file = f'{output_directory}/done/5_chosen_shared_genes.done',
+        clusters_dir = f'{output_directory}/5_chosen_shared_genes/clusters',
+        done = f"{done_dir}/5_chosen_shared_genes/exploded.done",
     output:
-        chunks = directory(f'{output_directory}/5.5_chosen_shared_genes_chunks')
+        gene_cluster_reduction_chunks_folder = directory(f"{output_directory}/5_chosen_shared_genes/chunks"),
+        gene_cluster_reduction_chunks_done = touch(f"{done_dir}/5_chosen_shared_genes/chunks.done"),
     conda:
-        f"{snakemake_envs}/subset_clusters.yml"
-    params:
-        cluster_dir = f'{output_directory}/5_chosen_shared_genes',
+        "pypy"
+    threads: 1
+    resources:
+        mem_mb = 10000
+    log:
+        f'{log_dir}/5_chosen_shared_genes/make_chunks.log'
     shell:
-        "python {create_chunks} --input {params.cluster_dir} --output {output.chunks} --chunk-size 400"
+        """
+        mkdir -p {output.gene_cluster_reduction_chunks_folder}
+        python {create_chunks} --input {input.clusters_dir} --output {output.gene_cluster_reduction_chunks_folder} --max-chunks {max_chunks} --type gene_cluster_reduction &> {log}
+        """
 

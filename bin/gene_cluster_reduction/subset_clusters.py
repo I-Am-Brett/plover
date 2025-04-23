@@ -37,32 +37,33 @@ def logging_tqdm(iterable, desc="Processing", **kwargs):
     return tqdm(iterable, desc=log_message, **kwargs)
 
 # Read in the orthology file and create a binary matrix of gene presence/absence in species
-def make_initial_matrix(cluster_file, fasta_files):
+def make_initial_matrix(gene_dataframe, fasta_files, multi_copy):
     # Read the fasta files and update 1. a dictionary of genes (files) with the species in each gene, and 2, a dictionary of species with the genes they contain
     gene_dict = defaultdict(list)
     species_set = set()
-    #multi_copy_genes = set()
+    multi_copy_genes = set()
 
     # Open the orthology_cluster.tsv file (tab-separated, col1 = gene name (fasta file name) and col2 = species name)
     # Delete any genes that are not in the fasta files list (these have already been filtered out)
     # Loop through the remaining rows and add the gene/species to the gene_dict and species_dict
-    gene_dataframe = pd.read_csv(cluster_file, sep='\t', header=None)
     gene_dataframe[0] = gene_dataframe[0].astype(str)
     gene_dataframe = gene_dataframe[gene_dataframe[0].isin(fasta_files)]
-    for gene, species in logging_tqdm(gene_dataframe.itertuples(index=False), total=len(gene_dataframe), desc='Reading in orthology file'):
+    for gene, species in logging_tqdm(gene_dataframe.itertuples(index=False), total=len(gene_dataframe), desc='Mapping species to gene clusters'):
         species_name = species.split('_')[0]
-        #if species_name in gene_dict[gene]:
-        #    multi_copy_genes.add(gene)
+        if species_name in gene_dict[gene]:
+            multi_copy_genes.add(gene)
         gene_dict[gene].append(species_name)
-        #species_dict[species_name].append(gene)
         species_set.add(species_name)
+
+    #Delete any genes that are in the multi_copy_genes set
+    if multi_copy == "False":
+        for gene in multi_copy_genes:
+            del gene_dict[gene]
+        logging.info(f"Removed {len(multi_copy_genes)} multi-copy genes from the matrix")
 
     # Create a list of all species and a list of all genes
     species = list(species_set)
     genes = list(gene_dict.keys())
-    # Delete any genes that are in the multi_copy_genes set
-    #for gene in multi_copy_genes:
-    #    del gene_dict[gene]
     species.sort()
     genes.sort()
 
@@ -134,21 +135,15 @@ def update_cooccurrence_matrix(tmp_matrix, selected_genes, cooccurrence_matrix, 
     filtered_pairwise_matrix = filtered_sparse_matrix_t @ filtered_sparse_matrix # create the pairwise matrix
     filtered_pairwise_matrix = filtered_pairwise_matrix.tocoo() # convert the pairwise matrix to a COO matrix for faster access
 
-    #total_pairs_for_tqdm = filtered_pairwise_matrix.nnz
-    #pairwise_dict = {(i, j): val for i, j, val in zip(filtered_pairwise_matrix.row, filtered_pairwise_matrix.col, filtered_pairwise_matrix.data)}
     rows = filtered_pairwise_matrix.row
     cols = filtered_pairwise_matrix.col
     data = filtered_pairwise_matrix.data
     pair_tuples = list(zip(rows, cols))
     pair_indices_array = np.array([pair_indices.get(pair, -1) for pair in pair_tuples])
+
     # If pair_indices_array is empty, return the cooccurrence matrix as is
     if len(pair_indices_array) != 0:
         logging.info(f"Iteration {iteration_counter} - Updating the cooccurrence-tracking matrix with the new genes to be added")
-        # for i, j in matching_pairs:
-        #     if (i, j) in pairwise_dict:
-        #         cell_to_copy = pairwise_dict[(i, j)]
-        #         current_index = pair_indices[(i, j)]
-        #         cooccurrence_matrix[0, current_index] += cell_to_copy
         valid_mask = pair_indices_array >= 0
         valid_indices = pair_indices_array[valid_mask]
         valid_data = data[valid_mask]
@@ -180,10 +175,6 @@ def update_underrepresented_species(underrepresented_species, tmp_matrix, chosen
 # Update the gene list and matrix to exclude the genes that have already been chosen
 def update_gene_variables(tmp_matrix, chosen_genes, gene_list, iteration_counter):
     logging.info(f"Iteration {iteration_counter} - Updating the gene list and matrix to exclude the genes that have already been chosen (can take a few minutes if many genes chosen)")
-    #gene_list_array = np.array(gene_list)
-    #mask = np.ones(len(gene_list_array), dtype=bool)
-    #mask[chosen_genes] = False
-    #gene_list = gene_list_array[mask].tolist()
     chosen_genes = []
     return tmp_matrix, chosen_genes, gene_list
 
@@ -266,15 +257,13 @@ def get_genes(og_matrix, species, min_covers, gene_list):
 
 def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_directory, output_directory):
     logging.info(f"Creating the chosen gene nucleome + proteome lists")
-    final_gene_proteomes = [os.path.join(output_directory, "3_all_shared_genes_seqs/3.3_final_clusters/clusters", f"{gene}.faa") for gene in genes_to_use_final]
+    final_gene_proteomes = [gene for gene in genes_to_use_final]
 
     logging.info(f"Saving the final gene list")
     final_genes_list = os.path.join(reduce_output_directory, "orthology_clusters_subset")
     with open(final_genes_list, 'w') as f:
         for gene in final_gene_proteomes:
             f.write(f"{gene}\n")
-        # for gene in final_gene_nucleomes:
-        #     f.write(f"{gene}\n")
 
     # Save the final gene matrix as a csv. Let species be the columns and genes be the rows. Use True/Fasle for presence/absence. Use the final gene list to filter the matrix. Include the species names as the column names and the gene names as the row names.
     logging.info("Saving the final binary matrix")
@@ -286,8 +275,6 @@ def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_d
     ])
     np.savetxt(os.path.join(reduce_output_directory, "final_binary_matrix.csv"), final_data_with_headers, delimiter=",", fmt="%s")
 
-    #final_gene_matrix_pd.to_csv(os.path.join(reduce_output_directory, "final_binary_matrix.csv"))
-
     # Also save the original matrix as a csv for comparison
     logging.info("Saving the original binary matrix")
     original_gene_matrix = pd.DataFrame(og_matrix, index=genes, columns=species)
@@ -296,22 +283,6 @@ def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_d
         np.column_stack([original_gene_matrix.index, original_gene_matrix.values])
     ])
     np.savetxt(os.path.join(reduce_output_directory, "original_binary_matrix.csv"), original_data_with_headers, delimiter=",", fmt="%s")
-    #original_gene_matrix.to_csv(os.path.join(reduce_output_directory, "original_binary_matrix.csv"))
-
-
-    # # Get the final_matrix_transpose * final_matrix and save it as a csv
-    # logging.info("Creating the final pairwise matrix")
-    # final_matrix = csr_matrix(final_gene_matrix, dtype=int)
-    # final_matrix_t = final_matrix.T
-    # final_pairwise_matrix = final_matrix_t @ final_matrix
-    # final_pairwise_matrix = final_pairwise_matrix.toarray()
-    # final_pairwise_matrix = pd.DataFrame(final_pairwise_matrix, index=species, columns=species)
-    # pairwise_data_with_headers = np.vstack([
-    #     [""] + final_pairwise_matrix.columns.tolist(),
-    #     np.column_stack([final_pairwise_matrix.index, final_pairwise_matrix.values])
-    # ])
-    # np.savetxt(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"), pairwise_data_with_headers, delimiter=",", fmt="%s")
-    # #final_pairwise_matrix.to_csv(os.path.join(reduce_output_directory, "final_pairwise_matrix.csv"))
 
     return final_gene_matrix
 
@@ -319,22 +290,24 @@ def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_d
 # MAIN
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
-    parent_parser.add_argument('--cluster-fasta-files', help='fasta file folder location', required=True)
     parent_parser.add_argument('--cluster-file', help='orthology file location', required=True)
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
+    parent_parser.add_argument('--multi-copy', help='if true, will not remove multi-copy genes from the matrix', required=True, choices=["True", "False"])
     args = parent_parser.parse_args()
 
     setup_logging()
 
-    # Read in clusters from clusters directory
-    logging.info('Reading in cluster fasta files')
-    fasta_files = [os.path.splitext(f)[0] for f in os.listdir(args.cluster_fasta_files) if f.endswith('.faa')]
+    # Read in the gene clusters
+    logging.info('Reading in gene clusters')
+    cluster_file = pd.read_csv(args.cluster_file, sep='\t', header=None)
+    fasta_files = cluster_file[0].unique()
+    fasta_files = [str(fasta_file) for fasta_file in fasta_files]
     fasta_files.sort()
     logging.info(f'Found {len(fasta_files)} fasta files in the cluster directory')
     
     # Make the initial matrix
-    og_matrix, species, genes = make_initial_matrix(args.cluster_file, fasta_files)
+    og_matrix, species, genes = make_initial_matrix(cluster_file, fasta_files, args.multi_copy)
 
     logging.info(f"Starting set cover problem with {args.min_covers} minimum covers")
     genes_to_use_final = get_genes(og_matrix, species, args.min_covers, genes)
@@ -342,11 +315,8 @@ if __name__ == '__main__':
     genes_to_use_final.sort()
 
     # Create the output directory if it doesn't exist
-    reduce_output_directory = os.path.join(args.output_directory, "4_reduce_count_of_genes_for_analysis")
+    reduce_output_directory = os.path.join(args.output_directory, "4_reduce_gene_families")
     os.makedirs(reduce_output_directory, exist_ok=True)
 
     final_matrix = write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_directory, args.output_directory)
-    # if geremiah == sillyGoose:
-    #     print("I am a silly goose")
-    #Finished :)
     logging.info("Finished :P")
