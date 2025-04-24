@@ -3,7 +3,7 @@ monophyletic_tester = f'{snakemake_dir}/speciesrax/monophyletic_tester.py'
 
 rule generate_speciesrax_families:
     input:
-        f'{output_directory}/done/8.5_gene_trees_validated.done'
+        f'{done_dir}/8_all_gene_trees_made_binary.done'
     output:
         families_done = touch(f'{output_directory}/done/9_speciesrax_families.done'),
         families = f'{output_directory}/9_families.txt'

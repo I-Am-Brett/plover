@@ -2,6 +2,7 @@ import math
 from snakemake.workflow import workflow
 import os
 import glob
+import warnings
 
 
 ################################
@@ -13,10 +14,14 @@ output_directory = os.path.join(config['output_directory'])
 os.makedirs(output_directory, exist_ok=True)
 
 # nucleotides
-nucleotides = config['nucleotides']
-with open(os.path.join(output_directory, 'nucleotide_list.txt'), 'w') as f:
-    for item in nucleotides:
-        f.write("%s\n" % item)
+if os.path.exists(os.path.join(output_directory, 'nucleotide_list.txt')):
+    with open(os.path.join(output_directory, 'nucleotide_list.txt'), 'r') as f:
+        nucleotides = [line.strip() for line in f]
+else:
+    nucleotides = config['nucleotides']
+    with open(os.path.join(output_directory, 'nucleotide_list.txt'), 'w') as f:
+        for item in nucleotides:
+            f.write("%s\n" % item)
 
 # min_genes
 min_genes = config['min_genes']
@@ -85,9 +90,69 @@ else:
     raise ValueError("max_chunks must be a positive integer")
     exit(1)
 
+if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt')):
+    # Read it and see if it matches the current config.
+    with open(os.path.join(output_directory, 'plover_metadata', 'config.txt'), 'r') as f:
+        lines = f.readlines()
+        for line in lines:
+            if line.startswith("min_genes:"):
+                stored = int(line.split(":")[1].strip())
+                if stored != min_genes:
+                    warnings.warn(
+                        f"`min_genes` has changed from its original value ({stored}) to {min_genes}. "
+                        "Please verify that this is intended."
+                    )
+            elif line.startswith("gene_tree_tool:"):
+                stored = line.split(":")[1].strip()
+                if stored != gene_tree_tool:
+                    warnings.warn(
+                        f"`gene_tree_tool` has changed from '{stored}' to '{gene_tree_tool}'. "
+                        "Please verify that this is intended."
+                    )
+            elif line.startswith("gene_prediction_tool:"):
+                stored = line.split(":")[1].strip()
+                if stored != gene_prediction_tool:
+                    warnings.warn(
+                        f"`gene_prediction_tool` has changed from '{stored}' to '{gene_prediction_tool}'. "
+                        "Please verify that this is intended."
+                    )
+            elif line.startswith("homology_search:"):
+                stored = line.split(":")[1].strip()
+                if stored != homology_search:
+                    raise ValueError(
+                        f"`homology_search` has changed from '{stored}' to '{homology_search}'. "
+                        "This must remain consistent across Plover runs."
+                    )
+            elif line.startswith("multi_copy_genes:"):
+                stored = line.split(":")[1].strip()
+                if stored != str(multi_copy_genes):
+                    warnings.warn(
+                        f"`multi_copy_genes` has changed from '{stored}' to '{multi_copy_genes}'. "
+                        "Please verify that this is intended."
+                    )
+            elif line.startswith("organism_group:"):
+                stored = line.split(":")[1].strip()
+                if stored != organism_group:
+                    warnings.warn(
+                        f"`organism_group` has changed from '{stored}' to '{organism_group}'. "
+                        "Please verify that this is intended."
+                    )
+else:
+    os.makedirs(os.path.join(output_directory, 'plover_metadata'), exist_ok=True)
+    with open(os.path.join(output_directory, 'plover_metadata', 'config.txt'), 'w') as f:
+        f.write(f"output_directory: {output_directory}\n")
+        f.write(f"nucleotides: {os.path.join(output_directory, 'nucleotide_list.txt')}\n")
+        f.write(f"min_genes: {min_genes}\n")
+        f.write(f"gene_tree_tool: {gene_tree_tool}\n")
+        f.write(f"gene_prediction_tool: {gene_prediction_tool}\n")
+        f.write(f"homology_search: {homology_search}\n")
+        f.write(f"multi_copy_genes: {multi_copy_genes}\n")
+        f.write(f"organism_group: {organism_group}\n")
+
  # Print the config variables
 print("\n#############")
 print("Config variables")
+print("#############\n")
 print(f"output_directory: {output_directory}.")
 print(f"nucleotides: {len(nucleotides)} nucleotides provided.")
 print(f"min_genes: {min_genes}.")
@@ -99,6 +164,7 @@ print(f"gpus: {use_gpus}.")
 print(f"organism_group: {organism_group}.")
 print(f"max_chunks: {max_chunks}.\n")       
 
+
 ############################################
 ##### GET SNAKEMAKE WORKING DIR VARIABLES #####
 ############################################
@@ -109,9 +175,9 @@ snakemake_envs = f'{workflow.basedir}/envs'
 taxonomies = f'{workflow.basedir}/taxonomies'
 
 # Get reoccurring output_directory variables
-done_dir = f'{output_directory}/done'
-log_dir = f'{output_directory}/logs'
-benchmarks_dir = f'{output_directory}/benchmarks'
+done_dir = f'{output_directory}/plover_metadata/done'
+log_dir = f'{output_directory}/plover_metadata/logs'
+benchmarks_dir = f'{output_directory}/plover_metadata/benchmarks'
 
 
 ##########################################

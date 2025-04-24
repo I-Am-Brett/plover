@@ -194,13 +194,13 @@ rule gene_trees_done:
     input:
         detect_groups
     output:
-        touch(f'{output_directory}/done/8_all_gene_trees_done.done')
+        touch(f'{done_dir}/8_all_gene_trees_done.done')
 
 rule refine_gene_tree_folder:
     input:
-        f'{output_directory}/done/8_all_gene_trees_done.done'
+        f'{done_dir}/8_all_gene_trees_done.done'
     output:
-        touch(f'{output_directory}/done/8_gene_trees_refined.done')
+        touch(f'{done_dir}/8_all_gene_trees_done.done')
     resources:
         mem_mb = 20000,
     threads: 1,
@@ -212,9 +212,9 @@ rule refine_gene_tree_folder:
 
 rule validate_gene_trees:
     input:
-        f'{output_directory}/done/8_gene_trees_refined.done',
+        f'{done_dir}/8_all_gene_trees_done.done'
     output:
-        touch(f'{output_directory}/done/8.5_gene_trees_validated.done')
+        touch(f'{done_dir}/8_all_gene_trees_made_binary.done')
     conda:
         f"{snakemake_envs}/ape_R.yml"
     shell:

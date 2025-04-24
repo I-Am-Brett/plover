@@ -2,8 +2,6 @@ orfFinder = f'{snakemake_dir}/predict_genes/ORFfinder'
 rename_proteomes = f'{snakemake_dir}/predict_genes/rename_proteomes.py'
 
 checkpoint make_gene_prediction_chunks:
-    input:
-        nucleotides
     output:
         gene_prediction_chunks_folder = directory(f'{output_directory}/0_gene_prediction/chunks'),
         gene_prediction_chunks_done = touch(f'{done_dir}/0_gene_prediction/chunks.done'),

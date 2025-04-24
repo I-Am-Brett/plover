@@ -16,8 +16,8 @@ from tqdm import tqdm
 
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
-    parent_parser.add_argument('--input', help='mmseqs cluster fastaish file', required=True)
-    parent_parser.add_argument('--starting-clusters', help='proteome fasta file', required=True)
+    parent_parser.add_argument('--input', help='plm clusters output', required=True)
+    parent_parser.add_argument('--starting-clusters', help='mmseqs2 cluster file', required=True)
     parent_parser.add_argument('--output-csv', help='output file', required=True)
     parent_parser.add_argument('--output-clusters', help='output directory', required=True)
     parent_parser.add_argument('--e_threshold', help='output directory', default=1e-7)
@@ -55,11 +55,6 @@ if __name__ == '__main__':
 
     # Remove the evalue and bits columns
     df = df.select(["query", "target"])
-    #df = df.rename({0: "query", 1: "target"})
-
-    # In the query and target columns, remove the "-consensus" suffix
-    df = df.with_columns(pl.col("query").str.replace("-consensus", ""))
-    df = df.with_columns(pl.col("target").str.replace("-consensus", ""))
 
     # The df items are the starting clusters. I.e.: where the starting clusters are clusters of genes, the df is comparing the clusters as a whole against each-other.
     # We want to perform single-linkage clustering on the df to find clusters of clusters.
