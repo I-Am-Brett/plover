@@ -3,84 +3,144 @@
 # Default values
 SCRIPT_DIR=$(dirname "$(realpath $0)")
 SNAKEFILE="$SCRIPT_DIR/snakemake_backend.smk"
+SETUPFILE="$SCRIPT_DIR/plover_modules/setup.smk"
+OUTPUT_VISUALISER="$SCRIPT_DIR/snakemake_summary_output.py"
 CONDA_PREFIX="$SCRIPT_DIR/conda_envs" ## EDIT ME IF HARD_CODED PATH IS WANTED
 
-#Initialise the variables
+# Initialise variables
 CONFIG=""
+SETUP_MODE=false
 PROFILE=""
 PROFILE_CMND=""
 CORES=""
 EXTRA_ARGS=""
+OUTPUT_SUMMARY=false
+
 
 # Help function
 function show_help() {
     echo ""
-    echo "Usage: $0 --config <path_to_config> [--profile <profile_name>] [--cores <num_cores>] [additional snakemake arguments]"
-    echo "Example: $0 --config HomerSimpson.yml --profile FredFlintstone --cores 10 --unlock --dryrun"
+    echo "Setup usage: $0 --setup [--profile <profile_name>] [--cores <num_cores>] [additional snakemake arguments]"
+    echo "Full usage (includes setup steps): $0 --config <path_to_config> [--profile <profile_name>] [--cores <num_cores>] [additional snakemake arguments]"
+    echo "Either --config or --setup must be used."
     echo ""
     echo "Options:"
-    echo "  --config <path_to_config>    Path to the Snakemake config file."
+    echo "  --config <path_to_config>    Path to the Snakemake Plover file for full workflow."
+    echo "  --setup                      Run setup mode using setup.smk instead of the main workflow."
     echo ""
-    echo "  --profile <profile_name>     Profile to use for the Snakemake run (optional)."
-    echo "                               If not provided, 'default' profile is used."
-    echo "                               If 'local' is provided, or if default is used"
-    echo "                               '--cores' is set to 1"
+    echo "  --profile <profile_name>     Snakemake profile to use (optional)."
+    echo "  --cores <num_cores>          Maximum number of cores to use (optional)."
+    echo "  --output-summary             Use a custom output that summarises Plover's progress, over Snakemake's standard output (only in --config mode)."
     echo ""
-    echo "  --cores <num_cores>          Max number of cores to use (optional)."
-    echo "                               Default is 1. If using a HPC-cluster profile,"
-    echo "                               you can probably leave this blank,"
-    echo "                               as the profile should handle this for you."
+    echo "Additional Snakemake arguments can be appended after these."
     echo ""
-    echo " Additional Snakemake arguments can be provided after the above options if wanted"
-    echo ""
-    echo "  -h, --help                   Show this help message and exit."
+    echo "  -h, --help, h, help          Show this help message and exit."
     exit 0
 }
 
 # Parse command-line arguments
 while [[ "$#" -gt 0 ]]; do
     case $1 in
-        -h|--help) show_help ;;  # Display help and exit
-        --config) CONFIG="$2"; shift ;;  # Capture the --config argument
-        --profile) PROFILE="$2"; shift ;;  # Capture the --profile argument
-        --cores) CORES="$2"; shift ;;  # Capture the --cores argument
-        *) EXTRA_ARGS="$EXTRA_ARGS $1" ;;  # Capture any extra arguments
+        -h|--help|h|help) show_help ;;
+        --config)
+            if [[ "$SETUP_MODE" = true ]]; then
+                echo "Error: Cannot use --config and --setup together."
+                exit 1
+            fi
+            if [[ ! -f "$2" ]]; then
+                echo "Error: Config file '$2' not found."
+                exit 1
+            fi
+            OUTPUT_DIR=$(python3 -c "import yaml; print(yaml.safe_load(open('$2'))['output_directory'])" 2>/dev/null)
+            if [[ -z "$OUTPUT_DIR" ]]; then
+                echo "Error: Could not extract 'output_directory' from config file."
+                exit 1
+            fi
+            FULL_LOGFILE=$OUTPUT_DIR/plover_metadata/full_snakemake.log
+            CURRENT_LOGFILE=$OUTPUT_DIR/plover_metadata/current_snakemake.log
+            CONFIG="$2"; shift ;;
+        --output-summary) OUTPUT_SUMMARY=true ;;
+        --setup)
+            if [[ -n "$CONFIG" ]]; then
+                echo "Error: Cannot use --setup and --config together."
+                exit 1
+            fi
+            SETUP_MODE=true ;;
+        --profile) PROFILE="$2"; shift ;;
+        --cores) CORES="$2"; shift ;;
+        *) EXTRA_ARGS="$EXTRA_ARGS $1" ;;
     esac
     shift
 done
 
-# Check if config is set
-if [[ -z "$CONFIG" ]]; then
-    echo "Usage: $0 --config <path_to_configfile>"
+# Ensure exactly one of --config or --setup is provided
+if [[ -z "$CONFIG" && "$SETUP_MODE" = false ]]; then
+    echo "Error: You must provide exactly one of --config or --setup."
     exit 1
 fi
 
-# If no profile is provided, use default and set --cores 1
+# Build the profile and cores part
 if [[ -z "$PROFILE" ]]; then
-    CORES1="--cores 1"
+    CORES_CMD="--cores 1"
 else
     PROFILE_CMND="--profile $PROFILE"
-    # If profile is "local", set --cores 1, otherwise leave CORES blank
     if [[ "$PROFILE" == "local" ]]; then
-        CORES1="--cores 1"
-    else
-        CORES1=""
+        CORES_CMD="--cores 1"
     fi
 fi
 
-if [[ -z "$CORES" ]]; then
-    RANDOM=""
-else
-    # Reset CORES to a blank string
-    CORES1=""
-    CORES1="--cores $CORES"
+if [[ -n "$CORES" ]]; then
+    CORES_CMD="--cores $CORES"
 fi
 
-# Construct the snakemake command
-SNAKEMAKE_CMD="snakemake --snakefile $SNAKEFILE --configfile $CONFIG $PROFILE_CMND --conda-prefix $CONDA_PREFIX --use-conda $CORES1 $EXTRA_ARGS"
+# Decide which snakemake command to run
+if [[ "$SETUP_MODE" = true ]]; then
+    SNAKEMAKE_CMD="snakemake --snakefile $SETUPFILE --use-conda --conda-prefix $CONDA_PREFIX $PROFILE_CMND $CORES_CMD --config standalone=True --until all_setup $EXTRA_ARGS"
+else
+    SNAKEMAKE_CMD="snakemake --snakefile $SNAKEFILE --configfile $CONFIG $PROFILE_CMND --conda-prefix $CONDA_PREFIX --use-conda $CORES_CMD $EXTRA_ARGS"
+fi
 
-# Print the command for debugging purposes (optional)
+# Print the command
 echo "Running command: $SNAKEMAKE_CMD"
 
-# Run the constructed snakemake command
-eval $SNAKEMAKE_CMD
+# Decide if visual summary is enabled
+if [[ "$OUTPUT_SUMMARY" = true && "$SETUP_MODE" = false ]]; then
+    echo "Logging to: $CURRENT_LOGFILE"
+    mkdir -p "$(dirname "$CURRENT_LOGFILE")"
+
+    # Append current log to full if it exists
+    if [[ -f "$CURRENT_LOGFILE" ]]; then
+        cat "$CURRENT_LOGFILE" >> "$FULL_LOGFILE"
+    fi
+
+    # Clear the current log before the next run
+    : > "$CURRENT_LOGFILE"
+    
+    # Start Snakemake and pipe its output
+    # Always unlock the working directory before running Snakemake (silent run)
+    $SNAKEMAKE_CMD --unlock > /dev/null 2>&1
+    $SNAKEMAKE_CMD > "$CURRENT_LOGFILE" 2>&1 &
+    SNAKE_PID=$!
+
+    # Start the dashboard
+    python $OUTPUT_VISUALISER --logfile $CURRENT_LOGFILE --output-dir $OUTPUT_DIR &
+    DASHBOARD_PID=$!
+
+    # Trap SIGINT (Ctrl+C) and kill both processes
+    trap "echo 'Caught Ctrl+C'; kill $SNAKE_PID $DASHBOARD_PID 2>/dev/null; sleep 0.5; reset; exit 130" INT
+
+    # Wait for both processes to finish
+    # Wait for Snakemake to exit
+    wait $SNAKEMAKE_PID
+    EXIT_CODE=$?
+    reset
+
+    # Kill dashboard if it's still running
+    kill $DASHBOARD_PID 2>/dev/null
+
+    # Exit with the same status Snakemake gave
+    exit $EXIT_CODE
+else
+    # Run Snakemake without visualization
+    eval "$SNAKEMAKE_CMD"
+fi
