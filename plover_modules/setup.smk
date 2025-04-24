@@ -1,0 +1,39 @@
+from snakemake.workflow import workflow
+import os
+
+# Get the locations of Plover's' internal workflow directories
+
+standalone = config.get('standalone', False)
+if standalone:
+    snakemake_dir = os.path.dirname(workflow.basedir)
+    envs_dir = os.path.join(snakemake_dir, "envs")
+    external_tools = os.path.join(snakemake_dir, "external_tools")
+
+rule all_setup:
+    input:
+        f'{external_tools}/done/orf_finder.done',
+        f'{external_tools}/done/prostt5.done',
+    output:
+        touch(f'{external_tools}/done/setup.done'),
+
+rule setup_orffinder:
+    output:
+        touch(f'{external_tools}/done/orf_finder.done'),
+        f"{external_tools}/ORFfinder",
+    shell:
+        """
+        mkdir -p {external_tools}
+        wget -O {external_tools}/ORFfinder.gz https://ftp.ncbi.nlm.nih.gov/genomes/TOOLS/ORFfinder/linux-i64/ORFfinder.gz
+        gunzip {external_tools}/ORFfinder.gz
+        """
+
+rule prostt5_download:
+    output:
+        touch(f'{external_tools}/done/prostt5.done'),
+    conda:
+        "foldseek"
+    shell:
+        """
+        mkdir -p {external_tools}
+        foldseek databases ProstT5 weights {external_tools}/prostt5
+        """

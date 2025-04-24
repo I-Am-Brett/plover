@@ -66,7 +66,7 @@ rule plm_cluster:
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
     threads: 1,
     log:
-        f'{output_directory}/'+'logs/2_shared_genes_detection/plm_cluster.log'
+        f'{log_dir}/2_shared_genes_detection/plm_cluster.log'
     shell:
         """
         # Make folders
@@ -76,10 +76,6 @@ rule plm_cluster:
         mkdir -p {params.seq_db}
         mkdir -p {params.padded_seq_db}
         mkdir -p {params.results_db}
-
-        # Download ProstT5
-        foldseek databases ProstT5 weights {params.prostt5_dir} &> {log}
-        echo 'ProstT5 downloaded' >> {log}
 
         # Create sequence database
         if [[ {use_gpus} == "true" ]]; then
@@ -114,7 +110,7 @@ rule reformat_plm_clusters:
         "pypy"
     params:
         starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
-        plm_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_clusters.tsv',
+        plm_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv',
         output_csv = f'{output_directory}/2_shared_genes_detection/plm/filtered_plm_search.csv',
         output_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_homolog_clusters.tsv',
     threads: 1,

@@ -5,7 +5,7 @@ def detect_groups(wildcards):
     gene_cluster_reduction_chunks = expand(f"{done_dir}/8_gene_trees/" + "{gene_cluster_reduction_chunk}.done", gene_cluster_reduction_chunk = glob_wildcards(os.path.join(checkpoint_output, f"chunk_"+"{gene_cluster_reduction_chunk}.txt")).gene_cluster_reduction_chunk)
     return [gene_cluster_reduction_chunk for gene_cluster_reduction_chunk in gene_cluster_reduction_chunks]
 
-rule align_clusters:
+rule align_gene_families:
     input:
         gene_cluster_reduction_chunk = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
     output:
