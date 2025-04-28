@@ -30,13 +30,19 @@ if __name__ == '__main__':
     master_tree = ete3.Tree(args.master, format=1)
 
 
-
+    overwrite_root = False
     for subclade in tqdm(all_species_trees, desc="Pruning master tree"):
         # Get every single clade in the whole tree
         all_clades = master_tree.get_descendants()
+        
+        # If the subclade is the root, just replace the master tree with the subclade tree
+        if subclade == master_tree.name:
+            overwrite_root = True
+            continue
 
         # Get the subclade in the master tree
-        subclade_clade = [clade for clade in all_clades if clade.name == subclade][0]
+        subclade_name = [clade for clade in all_clades if clade.name == subclade]
+        subclade_clade = subclade_name[0]
 
         # Find all the descendants of the subclade in the master tree
         subclade_descendants = subclade_clade.get_descendants()
@@ -50,28 +56,31 @@ if __name__ == '__main__':
         # Rename the subclade in the master tree to "frankenstein_{subclade}"
         subclade_clade.name = f"frankenstein_{subclade}"
 
-    i = 0
-    for subclade in tqdm(all_species_trees, desc="grafting subclades onto master tree"):
-        # Load the subclade tree
-        subclade_tree = ete3.Tree(os.path.join(args.input, subclade, "species_trees", "inferred_species_tree.newick"), format=1)
-        # Loop through every internal clade and rename it to "f{i}"
-        for node in subclade_tree.traverse():
-            if not node.is_leaf():
+    if overwrite_root:
+        master_tree = ete3.Tree(os.path.join(args.input, all_species_trees[0], "species_trees", "inferred_species_tree.newick"), format=1)
+    else:
+        i = 0
+        for subclade in tqdm(all_species_trees, desc="grafting subclades onto master tree"):
+            # Load the subclade tree
+            subclade_tree = ete3.Tree(os.path.join(args.input, subclade, "species_trees", "inferred_species_tree.newick"), format=1)
+            # Loop through every internal clade and rename it to "f{i}"
+            for node in subclade_tree.traverse():
+                if not node.is_leaf():
+                    node.name = f"f{i}"
+                    i += 1
+
+            # Replace the master tree subclade with the subclade tree (the root of the subclade tree and the master tree's subclade tip become one)
+            subclade_clade = master_tree.search_nodes(name=f"frankenstein_{subclade}")[0]
+            subclade_clade.add_child(subclade_tree)
+
+            # Make sure the master tree clade and the subclade root are merged into one (rather than the subclade tree being a child of the master tree clade)
+            subclade_clade.delete()
+        
+        # Loop through every internal clade in the master tree and continue renaming them to "f{i}" (obviously, don't rename the subclade clades)
+        for node in master_tree.traverse():
+            if not node.is_leaf() and not node.name.startswith("f"):
                 node.name = f"f{i}"
                 i += 1
 
-        # Replace the master tree subclade with the subclade tree (the root of the subclade tree and the master tree's subclade tip become one)
-        subclade_clade = master_tree.search_nodes(name=f"frankenstein_{subclade}")[0]
-        subclade_clade.add_child(subclade_tree)
-
-        # Make sure the master tree clade and the subclade root are merged into one (rather than the subclade tree being a child of the master tree clade)
-        subclade_clade.delete()
-    
-    # Loop through every internal clade in the master tree and continue renaming them to "f{i}" (obviously, don't rename the subclade clades)
-    for node in master_tree.traverse():
-        if not node.is_leaf() and not node.name.startswith("f"):
-            node.name = f"f{i}"
-            i += 1
-
     # Write the master tree to the output file
-    master_tree.write(outfile=os.path.join(args.output), format=1)
+    master_tree.write(outfile=os.path.join(args.output), format=1, format_root_node=True)

@@ -215,6 +215,9 @@ rule validate_gene_trees:
         f'{done_dir}/8_all_gene_trees_done.done'
     output:
         touch(f'{done_dir}/8_all_gene_trees_made_binary.done')
+    resources:
+        mem_mb=8000,
+        runtime = "1d"
     conda:
         f"{snakemake_envs}/ape_R.yml"
     shell:

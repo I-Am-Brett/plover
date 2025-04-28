@@ -14,6 +14,14 @@ import ete3
 import copy
 from tqdm import tqdm
 
+def strip_all_extensions(filename):
+    base = filename
+    while True:
+        base, ext = os.path.splitext(base)
+        if ext == "":
+            break
+    return base
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Add outgroups to the gene presence/absence matrix.')
     parser.add_argument('--matrix', type=str, help='Path to the gene presence/absence matrix (CSV).')
@@ -48,8 +56,13 @@ if __name__ == '__main__':
     # Append "gene tree xyz used with abc species" to a log file "{output}/logs/{cluster}.txt"
 
     # Pre-load all gene trees
-    all_gene_tree_paths = [gene for gene in os.listdir(args.genes) if gene.endswith(".contree")]
-    all_gene_tree_objects = {os.path.splitext(os.path.splitext(gene)[0])[0]: ete3.Tree(os.path.join(args.genes, gene), format=1) for gene in tqdm(all_gene_tree_paths, desc="Pre-loading gene trees")}
+    all_gene_tree_objects = {}
+    for root, dirs, files in tqdm(os.walk(args.genes), desc="Pre-loading gene trees"):
+        for file in files:
+            if file.endswith(".contree"):
+                gene_tree_basename = strip_all_extensions(file)
+                all_gene_tree_objects[gene_tree_basename] = ete3.Tree(os.path.join(root, file), format=1)
+    #all_gene_tree_objects = {os.path.splitext(os.path.splitext(gene)[0])[0]: ete3.Tree(os.path.join(args.genes, gene), format=1) for gene in tqdm(all_gene_tree_paths, desc="Pre-loading gene trees")}
     #all_gene_tree_objects = {gene: ete3.Tree(os.path.join(args.genes, gene), format=1) for gene in tqdm(all_gene_tree_paths, desc="Pre-loading gene trees")}
     all_gene_tree_species_names = {}
     for gene_tree in tqdm(all_gene_tree_objects.keys(), desc="Pre-learning gene tree leaf names"):

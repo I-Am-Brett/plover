@@ -1,4 +1,3 @@
-explode_clusters = f'{snakemake_dir}/homology_detection/explode_clusters.py'
 reformat_clusters = f'{snakemake_dir}/homology_detection/reformat_plm_clusters.py'
 
 checkpoint mmseqs2_orthology_cluster:
@@ -43,51 +42,90 @@ rule symlink_mmseqs2:
     shell:
         """
         ln -nsf {params.orthology_source} {params.orthology_target}
-        exit 1
         """
 
-rule plm_cluster:
+rule plm_cluster_create_db:
     input:
         rep_clusters=f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta",
-        mmseqs2_done=f'{done_dir}/2_shared_genes_detection/mmseqs2.done'
+        mmseqs2_done=f'{done_dir}/2_shared_genes_detection/mmseqs2.done',
+        prostt5_present=f'{external_tools}/done/prostt5.done'
     output:
-        plm_cluster_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster.done"),
+        plm_cluster_create_db_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_create_db.done"),
     conda:
         "foldseek"
     params:
         plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
-        prostt5_dir = f"{output_directory}/2_shared_genes_detection/plm/prostt5",
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
-        padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
-        results_db = f"{output_directory}/2_shared_genes_detection/plm/results_db",
-        output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv",
+        prostt5_path = f"{external_tools}/prostt5/weights",
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 10000, 16000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 50000, 16000),
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
-    threads: 1,
+    threads: 16,
     log:
-        f'{log_dir}/2_shared_genes_detection/plm_cluster.log'
+        f'{log_dir}/2_shared_genes_detection/plm_cluster_createdb.log'
     shell:
         """
         # Make folders
         rm -rf {params.plm_dir}
-        mkdir -p {params.plm_dir}
-        mkdir -p {params.prostt5_dir}
         mkdir -p {params.seq_db}
-        mkdir -p {params.padded_seq_db}
-        mkdir -p {params.results_db}
 
         # Create sequence database
         if [[ {use_gpus} == "true" ]]; then
-            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model weights --gpu {resources.gpus} >> {log}
+            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --gpu {resources.gpus} >> {log}
         else
-            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model weights >> {log}
+            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} >> {log}
         fi
         echo 'Database created' >> {log}
+        """
+
+rule plm_cluster_create_padded_db:
+    input:
+        plm_cluster_create_db_done = f"{done_dir}/2_shared_genes_detection/plm_cluster_create_db.done",
+    output:
+        plm_cluster_create_padded_db_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_create_padded_db.done"),
+    conda:
+        "foldseek"
+    params:
+        plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
+        seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
+        padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 50000, 16000),
+    threads: 16,
+    log:
+        f'{log_dir}/2_shared_genes_detection/plm_cluster_padded_db.log'
+    shell:
+        """
+        # Make folders
+        mkdir -p {params.padded_seq_db}
 
         # Create padded sequence database
         foldseek makepaddedseqdb {params.seq_db}/db {params.padded_seq_db}/db_pad >> {log}
         echo 'Padded database created' >> {log}
+        """
+
+rule plm_cluster_search:
+    input:
+        plm_cluster_create_padded_db_done = f"{done_dir}/2_shared_genes_detection/plm_cluster_create_padded_db.done",
+    output:
+        plm_cluster_foldseek_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_foldseek.done"),
+    conda:
+        "foldseek"
+    params:
+        plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
+        seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
+        padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
+        results_db = f"{output_directory}/2_shared_genes_detection/plm/results_db",
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 50000, 16000),
+        gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
+    threads: 16,
+    log:
+        f'{log_dir}/2_shared_genes_detection/plm_cluster_search.log'
+    shell:
+        """
+        # Make folders
+        mkdir -p {params.results_db}
 
         # Run foldseek search
         if [[ {use_gpus} == "true" ]]; then
@@ -96,16 +134,36 @@ rule plm_cluster:
             foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp >> {log}
         fi
         echo 'Search done' >> {log}
+        """
 
+rule plm_cluster_conversion:
+    input:
+        plm_cluster_foldseek_done = f"{done_dir}/2_shared_genes_detection/plm_cluster_foldseek.done",
+    output:
+        plm_cluster_done_conversion = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_conversion.done"),
+    conda:
+        "foldseek"
+    params:
+        seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
+        padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
+        results_db = f"{output_directory}/2_shared_genes_detection/plm/results_db",
+        output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv",
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 10000, 16000),
+    threads: 1,
+    log:
+        f'{log_dir}/2_shared_genes_detection/plm_cluster_convertalis.log'
+    shell:
+        """
         # Run foldseek convertalis
         foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} >> {log}
         """
 
 rule reformat_plm_clusters:
     input:
-        f'{done_dir}/2_shared_genes_detection/plm_cluster.done'
+        plm_cluster_done_conversion = f"{done_dir}/2_shared_genes_detection/plm_cluster_conversion.done",
     output:
-        done=touch(f'{done_dir}/2_shared_genes_detection/plm_cluster_reformat.done'),
+        done=touch(f'{done_dir}/2_shared_genes_detection/plm_cluster_reformatted.done'),
     conda:
         "pypy"
     params:
@@ -123,7 +181,7 @@ rule reformat_plm_clusters:
 
 rule symlink_plm:
     input:
-        f'{done_dir}/2_shared_genes_detection/plm_cluster_reformat.done'
+        f'{done_dir}/2_shared_genes_detection/plm_cluster_reformatted.done'
     output:
         done=touch(f'{done_dir}/3_final_homolog_clusters_symlink_plm.done'),
     params:

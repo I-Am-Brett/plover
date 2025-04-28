@@ -32,8 +32,10 @@ rule prostt5_download:
         touch(f'{external_tools}/done/prostt5.done'),
     conda:
         "foldseek"
+    params:
+        prostt5_folder = f"{external_tools}/prostt5",
     shell:
         """
-        mkdir -p {external_tools}
-        foldseek databases ProstT5 weights {external_tools}/prostt5
+        mkdir -p {params.prostt5_folder}
+        foldseek databases ProstT5 {params.prostt5_folder}/weights {params.prostt5_folder}/download
         """

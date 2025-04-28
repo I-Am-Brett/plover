@@ -82,7 +82,9 @@ def identify_and_remove_wom_reps(tree, reps_dict, mrca_descendant_counts, offend
         if leaf in wom_reps:
             wom_reps_leaves.append(leaf)
     leaves_to_keep = [leaf for leaf in leaf_names if leaf not in wom_reps_leaves]
+    original_root_name = tree.get_root().name
     tree.prune(leaves_to_keep)
+    tree.get_tree_root().name = original_root_name
     return tree
 
 # Make sure the reps aren't too separated + do basic descendant counting + get leaf names
@@ -105,7 +107,7 @@ def prepare_tree(tree, reps_dict, sister_species_dict, sister_species):
             if len(offending_mrcas) == 0:
                 tree_prepared = True
                 # Save the tree to file (f"{args.output}_tree.nwk")
-                tree.write(format=1, outfile=f"{args.output_tree}.nwk")
+                tree.write(format=1, outfile=f"{args.output_tree}.nwk", format_root_node=True)
                 clusters_to_check = {cluster: reps_dict[cluster] for cluster in reps_dict.keys()} # Reset to all the clusters for final clade count steps.
             else:
                 print(f"Identified {len(offending_mrcas)} clusters that are too separated.")
@@ -155,12 +157,11 @@ if __name__ == '__main__':
     ###################################################
     # Read the master file
     master_tree = ete3.Tree(args.master, format=1)
+
     # If the outgroup is specified, set it as the outgroup
     if args.outgroup:
+        master_tree.write(format=1, outfile=f"{args.output_tree}.unrooted.nwk", format_root_node=True)
         master_tree.set_outgroup(master_tree.search_nodes(name=args.outgroup)[0])
-        # Save the new tree to {args.output_tree}_new_rooted.nwk
-        master_tree.write(format=1, outfile=f"{args.output_tree}.new_rooted.nwk")
-    # Ensure the tree is prepared for brettsensus
     master_tree, mrca_dict, leaf_names, clade_names, mrca_descendants = prepare_tree(master_tree, reps_dict, sister_species_dict, sister_species)
 
     # Remove MRCAs that are descendants of other MRCAs

@@ -56,7 +56,7 @@ if homology_search not in ['fast', 'full']:
     exit(1)
 
 # multi_copy_genes
-multi_copy_genes = config.get('multi_copy_genes', True)  # Default: False
+multi_copy_genes = config.get('multi_copy_genes', True) 
 if not isinstance(multi_copy_genes, bool):
     raise ValueError("multi_copy_genes must be true or false")
     exit(1)
@@ -78,7 +78,7 @@ else:
     exit(1)
 
 # max_chunks
-max_chunks = config['max_chunks']
+max_chunks = config.get('max_chunks', 100) 
 if isinstance(max_chunks, int) and max_chunks > 0:
     if max_chunks > 4000:
         print(f"Warning: max_chunks ({max_chunks}) is set to a very high value (> 4000). This may (A). cause memory issues, (B). make Snakemake take a very long time during the initial 'Building DAG of jobs...' step, and (C). become a speed bottleneck if submitting jobs to a HPC cluster")
@@ -89,6 +89,24 @@ if isinstance(max_chunks, int) and max_chunks > 0:
 else:
     raise ValueError("max_chunks must be a positive integer")
     exit(1)
+
+# outgroup
+outgroup = config.get('outgroup', "N/A")  # Default: False
+if outgroup != "N/A":
+    if not isinstance(outgroup, str):
+        raise ValueError("outgroup must be a string")
+        exit(1)
+    outgroup = config['outgroup']
+    if outgroup not in nucleotides:
+        raise ValueError(f"Outgroup {outgroup} not found in nucleotide list.")
+        exit(1)
+    outgroup_cmd = f"--outgroup {outgroup}"
+else:
+    warnings.warn(
+        "No outgroup provided. It is highly recommended to provide an outgroup to not "
+        "only help with rooting the tree, but also improve the overall accuracy of the tree."
+    )
+    outgroup_cmd = ""
 
 if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt')):
     # Read it and see if it matches the current config.
@@ -137,6 +155,13 @@ if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt'
                         f"`organism_group` has changed from '{stored}' to '{organism_group}'. "
                         "Please verify that this is intended."
                     )
+            elif line.startswith("outgroup:"):
+                stored = line.split(":")[1].strip()
+                if stored != outgroup:
+                    warnings.warn(
+                        f"`outgroup` has changed from '{stored}' to '{outgroup}'. "
+                        "Please verify that this is intended."
+                    )
 else:
     os.makedirs(os.path.join(output_directory, 'plover_metadata'), exist_ok=True)
     with open(os.path.join(output_directory, 'plover_metadata', 'config.txt'), 'w') as f:
@@ -148,21 +173,23 @@ else:
         f.write(f"homology_search: {homology_search}\n")
         f.write(f"multi_copy_genes: {multi_copy_genes}\n")
         f.write(f"organism_group: {organism_group}\n")
+        f.write(f"outgroup: {outgroup}\n")
 
  # Print the config variables
-print("\n#############")
+print("\n─────────────────")
 print("Config variables")
-print("#############\n")
-print(f"output_directory: {output_directory}.")
-print(f"nucleotides: {len(nucleotides)} nucleotides provided.")
-print(f"min_genes: {min_genes}.")
-print(f"gene_tree_tool: {gene_tree_tool}.")
-print(f"gene_prediction_tool: {gene_prediction_tool}.")
-print(f"homology_search: {homology_search}.")
-print(f"multi_copy_genes: {multi_copy_genes}.")
-print(f"gpus: {use_gpus}.")
-print(f"organism_group: {organism_group}.")
-print(f"max_chunks: {max_chunks}.\n")       
+print("─────────────────\n")
+print(f"gene_prediction_tool : {gene_prediction_tool}")
+print(f"gene_tree_tool       : {gene_tree_tool}")
+print(f"gpus                 : {use_gpus}")
+print(f"homology_search      : {homology_search}")
+print(f"max_chunks           : {max_chunks}")
+print(f"min_genes            : {min_genes}")
+print(f"multi_copy_genes     : {multi_copy_genes}")
+print(f"nucleotides          : {len(nucleotides)} nucleotides provided")
+print(f"organism_group       : {organism_group}")
+print(f"outgroup             : {outgroup}")
+print(f"output_directory     : {output_directory}\n") 
 
 
 ############################################
@@ -173,6 +200,7 @@ print(f"max_chunks: {max_chunks}.\n")
 snakemake_dir = f'{workflow.basedir}/bin'
 snakemake_envs = f'{workflow.basedir}/envs'
 taxonomies = f'{workflow.basedir}/taxonomies'
+external_tools = f'{workflow.basedir}/external_tools'
 
 # Get reoccurring output_directory variables
 done_dir = f'{output_directory}/plover_metadata/done'
@@ -244,10 +272,11 @@ def get_threads_chunk(wildcards, input, threshold, default, input_name):
         
 rule all:
     input:
-        f'{output_directory}/done/11_monophyleticity_test.done'
+        f'{done_dir}/12_plover.done'
 
+include: f'{workflow.basedir}/plover_modules/setup.smk'
 include: f'{workflow.basedir}/plover_modules/gene_prediction.smk'
 include: f'{workflow.basedir}/plover_modules/homology_detection.smk'
 include: f'{workflow.basedir}/plover_modules/gene_cluster_reduction.smk'
 include: f'{workflow.basedir}/plover_modules/gene_tree_prediction.smk'
-include: f'{workflow.basedir}/plover_modules/speciesrax.smk'
+include: f'{workflow.basedir}/plover_modules/species_tree_generation.smk'

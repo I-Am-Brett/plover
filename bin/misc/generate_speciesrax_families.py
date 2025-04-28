@@ -69,13 +69,8 @@ def readfq(fp): # this is a generator function
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
     parent_parser.add_argument('--debug', help='output debug information', action="store_true")
-    #parent_parser.add_argument('--version', help='output version information and quit',  action='version', version=repeatm.__version__)
     parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
-
-    # --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} --mapping-files-directory {params.mapping_files_directory}
     parent_parser.add_argument('--gene-trees-directory', help='Directory containing gene trees', required=True)
-    parent_parser.add_argument('--clusters-exploded-directory', help='Directory containing exploded clusters', required=True)
-#    parent_parser.add_argument('--mapping-files-directory', help='Directory containing mapping files', required=True)
 
     args = parent_parser.parse_args()
 
@@ -92,9 +87,9 @@ if __name__ == '__main__':
     # Record the mapping file path and the gene tree path in stdout
     print('[FAMILIES]')
     family_counter = 1
-    for filename in os.listdir(args.clusters_exploded_directory):
-        if filename.endswith(".faa"):
-            gene_tree_path = os.path.join(args.gene_trees_directory, filename+'.contree')
+    for filename in os.listdir(args.gene_trees_directory):
+        if filename.endswith(".contree"):
+            gene_tree_path = os.path.join(args.gene_trees_directory, filename)
             print(f"- family_{family_counter}")
             print(f"starting_gene_tree = {gene_tree_path}")
             family_counter += 1

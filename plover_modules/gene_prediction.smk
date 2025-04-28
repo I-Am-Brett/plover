@@ -1,4 +1,3 @@
-orfFinder = f'{snakemake_dir}/predict_genes/ORFfinder'
 rename_proteomes = f'{snakemake_dir}/predict_genes/rename_proteomes.py'
 
 checkpoint make_gene_prediction_chunks:
@@ -28,7 +27,8 @@ def detect_gene_prediction_chunks(wildcards):
 
 rule gene_prediction:
     input:
-        gene_prediction_chunk = f"{output_directory}/0_gene_prediction/chunks/" + "chunk_{gene_prediction_chunk}.txt"
+        gene_prediction_chunk = f"{output_directory}/0_gene_prediction/chunks/" + "chunk_{gene_prediction_chunk}.txt",
+        orf_finder_present = f'{external_tools}/done/orf_finder.done',
     output:
         done=touch(f"{done_dir}/0_gene_prediction/gene_predictions/gene_prediction_"+"{gene_prediction_chunk}.done"),
     conda:
@@ -41,6 +41,7 @@ rule gene_prediction:
         directory(f'{log_dir}/0_gene_prediction/gene_prediction_'+'{gene_prediction_chunk}')
     params:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',
+        orf_finder_location = f'{external_tools}/ORFfinder',
     shell:
         """
         # Prepare ORF-Finder variables if there's a chance of using ORF-Finder
@@ -111,7 +112,7 @@ rule gene_prediction:
                 cp "$prokka_output_dir/${{basename_file_without_extension}}/${{basename_file_without_extension}}.faa" "$output_file"
 
             elif [[ "$active_tool" == "orf-finder" ]]; then
-                {orfFinder} -in "$input_file" -out "$output_file" -outfmt 0 &> "$log_file"
+                {params.orf_finder_location} -in "$input_file" -out "$output_file" -outfmt 0 &> "$log_file"
             else
                 echo "Unknown tool $active_tool" >> "$log_file"
                 exit 1

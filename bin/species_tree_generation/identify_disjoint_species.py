@@ -46,8 +46,11 @@ if __name__ == '__main__':
     #The matrix is a binary matrix where 1 indicates the gene is present in the species and 0 indicates the gene is absent.
     #The matrix is in alphabetical order by species (columns) and genes (rows).
 
-    gene_trees = os.listdir(args.gene_trees)
-    gene_trees = [os.path.join(args.gene_trees, x) for x in gene_trees if x.endswith('.contree')]
+    gene_trees = []
+    for root, dirs, files in os.walk(args.gene_trees):
+        for file in files:
+            if file.endswith('.contree'):
+                gene_trees.append(os.path.join(root, file))
     gene_trees = sorted(gene_trees)
 
     all_species = list(nucleotides.keys())
