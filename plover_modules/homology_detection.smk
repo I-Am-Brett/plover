@@ -70,8 +70,8 @@ rule plm_cluster_create_db:
         mkdir -p {params.seq_db}
 
         # Create sequence database
-        if [[ {use_gpus} == "true" ]]; then
-            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --gpu {resources.gpus} >> {log}
+        if [[ {use_gpus} == "True" ]]; then
+            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --gpu 1 >> {log}
         else
             foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} >> {log}
         fi
@@ -128,7 +128,7 @@ rule plm_cluster_search:
         mkdir -p {params.results_db}
 
         # Run foldseek search
-        if [[ {use_gpus} == "true" ]]; then
+        if [[ {use_gpus} == "True" ]]; then
             foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp --gpu {resources.gpus} >> {log}
         else
             foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp >> {log}
