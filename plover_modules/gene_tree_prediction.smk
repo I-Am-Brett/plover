@@ -1,4 +1,5 @@
 validate_gene_trees = f'{snakemake_dir}/gene_tree_prediction/validate_trees.r'
+count_unique_sequences_py = f'{snakemake_dir}/gene_tree_prediction/count_unique_seqs.py'
 
 def detect_groups(wildcards):
     checkpoint_output = checkpoints.make_gene_cluster_reduction_chunks.get(**wildcards).output[0]
@@ -126,7 +127,7 @@ rule predict_gene_trees:
         f"{snakemake_envs}/gene_trees.yml"
     threads: lambda wildcards, input: get_threads_chunk(wildcards, input, 0.5, 1, "gene_cluster_reduction_chunk"),
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000, "gene_cluster_reduction_chunk"),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 60000, 4000, "gene_cluster_reduction_chunk"),
     benchmark:
         f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
@@ -180,11 +181,12 @@ rule predict_gene_trees:
         if [[ $gene_tree_strategy == "fasttree" ]]; then
             fasttree $bmge_input_file > $output_file
         elif [[ $gene_tree_strategy == "iqtree" ]]; then
-            unique_count=$(tr "\n" " " < "$bmge_input_file" | sed $"s/>/\\\n>/g" | grep -v "^>" | tr -d " " | sort | uniq | wc -l)
-            if [[ "$unique_count" -ge 4 ]]; then
-                iqtree -st AA -s "$bmge_input_file" -keep-ident -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
+            unique_count=$(python {count_unique_sequences_py} "$bmge_input_file")
+            echo "Unique sequences: $unique_count"
+            if [[ "$unique_count" -le 4 ]]; then
+                iqtree -st AA -s "$bmge_input_file" -keep-ident -nt AUTO -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
             else
-                iqtree -st AA -s "$bmge_input_file" -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
+                iqtree -st AA -s "$bmge_input_file" -nt AUTO -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
             fi
         fi
         '
