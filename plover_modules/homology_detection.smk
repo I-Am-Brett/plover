@@ -58,9 +58,10 @@ rule plm_cluster_create_db:
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
         prostt5_path = f"{external_tools}/prostt5/weights",
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 50000, 16000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
-    threads: 16,
+        runtime = "1d",
+    threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_createdb.log'
     shell:
@@ -90,8 +91,9 @@ rule plm_cluster_create_padded_db:
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
         padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 50000, 16000),
-    threads: 16,
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
+        runtime = "1d",
+    threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_padded_db.log'
     shell:
@@ -117,9 +119,10 @@ rule plm_cluster_search:
         padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
         results_db = f"{output_directory}/2_shared_genes_detection/plm/results_db",
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 50000, 16000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
-    threads: 16,
+        runtime = "1d",
+    threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_search.log'
     shell:
@@ -149,7 +152,8 @@ rule plm_cluster_conversion:
         results_db = f"{output_directory}/2_shared_genes_detection/plm/results_db",
         output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv",
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 10000, 16000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
+        runtime = "1d",
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_convertalis.log'

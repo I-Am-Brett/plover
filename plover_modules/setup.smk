@@ -25,6 +25,7 @@ rule setup_orffinder:
         mkdir -p {external_tools}
         wget -O {external_tools}/ORFfinder.gz https://ftp.ncbi.nlm.nih.gov/genomes/TOOLS/ORFfinder/linux-i64/ORFfinder.gz
         gunzip {external_tools}/ORFfinder.gz
+        chmod +x {external_tools}/ORFfinder
         """
 
 rule prostt5_download:
