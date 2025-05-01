@@ -135,7 +135,7 @@ rule rename_and_concatenate_proteomes:
     params:
         proteome_path = f'{output_directory}/0_gene_prediction/proteomes',
     resources:
-        mem_mb =  lambda wildcards, input: get_mem_mb_crawler(wildcards, input, f"{output_directory}/0_gene_prediction/proteomes", ".faa", 4, 4000),
+        mem_mb =  lambda wildcards, input: get_mem_mb_crawler(wildcards, input, f"{output_directory}/0_gene_prediction/proteomes", ".faa", 50, 4000),
     log:
         f'{log_dir}/1_rename_and_concatenate_proteomes.log'
     conda:
