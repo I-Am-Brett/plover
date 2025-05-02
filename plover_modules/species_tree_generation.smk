@@ -204,7 +204,7 @@ rule combine_subclades:
         runtime = "1d",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 150, 4000), 
     params:
-        output_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/final_tree.tree',
+        output_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/frankenstein_tree.tree',
         speciesrax_folder = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/',
         master_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/master.tree.nwk',
     log:
@@ -214,15 +214,60 @@ rule combine_subclades:
         pypy {frankenstein_py} --input {params.speciesrax_folder} --master {params.master_tree} --output {params.output_file} &> {log}
         """
 
+rule prepare_families_file_for_final_support:
+    input:
+        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/combine_subclades.done',
+    output:
+        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/families_file_for_final_support.done'),
+    params:
+        gene_trees_folder = f'{output_directory}/8_gene_trees',
+        output_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/families/families_for_final_support.txt',
+    resources:
+        runtime = "2d",
+        mem_mb = lambda wildcards, input: get_mem_mb_crawler(wildcards, input, f'{output_directory}/8_gene_trees', '.contree', 150, 4000),
+    run:
+        # Create the families file.
+
+        # Loop through the gene trees folder
+        gene_paths = []
+        for root, dirs, files in os.walk(os.path.join(params.gene_trees_folder)):
+            for file in files:
+                if file.endswith(".contree"):
+                    gene_paths.append(os.path.join(root, file))
+
+        # Write the families file
+        with open(os.path.join(params.output_file), 'w') as fam_file:
+            fam_file.write(f"[FAMILIES]\n")
+            # Loop through each gene tree
+            for i, file in enumerate(gene_paths):
+                fam_file.write(f"- family_"+str(i)+"\n")
+                fam_file.write(f"starting_gene_tree = "+file+"\n")
+
+rule provide_support_values:
+    input:
+        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/families_file_for_final_support.done',
+    output:
+        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/support_values.done'),
+    conda:
+        "generax-v2.0.4"
+    params:
+        speciesrax_folder = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/final_tree_with_support',
+        frankenstein_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/frankenstein_tree.tree',
+        families_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/families/families_for_final_support.txt',
+    shell:
+        """
+        generax --families {params.families_file} --strategy SKIP --si-strategy EVAL --species-tree {params.frankenstein_tree} --rec-model UndatedDTL --per-family-rates --si-quartet-support --prefix {params.speciesrax_folder} 
+        """
+
 rule copy_species_tree:
     input:
-        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/combine_subclades.done'
+        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/support_values.done'
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/species_tree_copied.done'),
         final_tree = f'{output_directory}/final_species_trees/'+'plover_species_tree_{disjoint_set}.nwk',
     params:
-        species_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/final_tree.tree',
-        output_folder = f'{output_directory}/final_species_trees/'+'disjoint_set_{disjoint_set}/',
+        species_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/final_tree_with_support/species_trees/species_tree_quartet_support.newick',
+        output_folder = f'{output_directory}/final_species_trees/',
     shell:
         """
         mkdir -p {params.output_folder}
