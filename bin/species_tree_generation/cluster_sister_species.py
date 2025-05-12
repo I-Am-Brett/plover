@@ -125,8 +125,8 @@ def generate_clusters(linkage, threshold, nucleotides, output_clusters, output_t
     if len(final_clusters) < 4:
         logging.warning(f"Only {len(final_clusters)} cluster/s detected at optimal threshold. Reassigning each species to its own cluster.")
         new_cluster_dict = {}
-        species_list = next(iter(final_clusters.values()))
-        for idx, species in enumerate(species_list, start=1):
+        all_species = [species for cluster in final_clusters.values() for species in cluster]
+        for idx, species in enumerate(all_species, start=1):
             new_cluster_dict[idx] = [species]
         final_clusters = new_cluster_dict
 
