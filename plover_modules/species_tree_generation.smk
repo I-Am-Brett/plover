@@ -62,7 +62,7 @@ rule cluster_sister_species:
         sister_species_dir = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/sister_species/',
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/sister_species/cluster_sister_species.log',
-    threads: 20
+    threads: 4
     shell:
         """
         mkdir -p {params.sister_species_dir}

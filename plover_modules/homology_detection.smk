@@ -8,7 +8,7 @@ checkpoint mmseqs2_orthology_cluster:
         rep_clusters=f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta",
         done=touch(f'{done_dir}/2_shared_genes_detection/mmseqs2.done'),
     threads:
-        32
+        4
     params:
         output_prefix = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog',
         mmseqs2_dir = f'{output_directory}/2_shared_genes_detection/mmseqs2',

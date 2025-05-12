@@ -115,18 +115,20 @@ def analyse_thresholds(threshold_clusters, output_clusters):
         return final_clusters
 
 
+
 def generate_clusters(linkage, threshold, nucleotides, output_clusters, output_thresholds):
-    # Prepare the threshold_clusters dataframe to track optimal threshold to use
     threshold_clusters = pd.DataFrame(columns=['Threshold', 'Total Clusters', 'Clusters with 1 Species', 'Clusters with 2 Species', 'Clusters with 3 Species', 'Clusters with 4 or more Species', 'Expected Species in Rep Tree', 'Max Species in a Cluster'])
-    
-    # Loop through the thresholds and find optimal thresholds
     threshold_clusters = loop_over_thresholds(linkage, threshold, threshold_clusters, nucleotides)
-
-    # Write the threshold_clusters dataframe to a file
     threshold_clusters.to_csv(output_thresholds, index=False)
-
-    # Analyse the threshold_clusters dataframe to find the optimal threshold, and extract the clusters
     final_clusters = analyse_thresholds(threshold_clusters, output_clusters)
+
+    if len(final_clusters) < 4:
+        logging.warning(f"Only {len(final_clusters)} cluster/s detected at optimal threshold. Reassigning each species to its own cluster.")
+        new_cluster_dict = {}
+        species_list = next(iter(final_clusters.values()))
+        for idx, species in enumerate(species_list, start=1):
+            new_cluster_dict[idx] = [species]
+        final_clusters = new_cluster_dict
 
     return final_clusters
 
