@@ -151,8 +151,6 @@ def find_most_intra_dissimilar(cluster, jaccard, current_cluster, most_intra_sim
     most_intra_dissimilar = None
 
     for species in current_cluster:
-        if species == most_intra_similar:
-            continue
         distances = [jaccard.loc[species, other] for other in current_cluster if other != species]
         avg_distance = sum(distances) / len(distances)
         if avg_distance > max_avg_distance:
@@ -170,8 +168,6 @@ def find_most_inter_similar(cluster, jaccard, current_cluster, most_intra_simila
             all_other_species.extend(species_list)
 
     for species in current_cluster:
-        if species in [most_intra_similar, most_intra_dissimilar]:
-            continue
         distances = [jaccard.loc[species, other] for other in all_other_species]
         avg_distance = sum(distances) / len(distances)
         if avg_distance < min_avg_inter_distance:
@@ -284,12 +280,12 @@ if __name__ == '__main__':
     
     # Now, create a .txt list (newline-separated) of the following species: all the board members, and all the species in clusters with 3 or fewer species
     # This is the master tree file
-    master_tree_species = []
+    master_tree_species = set()
     for cluster, species in cluster_dict.items():
         if len(species) <= 3:
-            master_tree_species.extend(species)
+            master_tree_species.update(species)
     for members in board_members.values():
-        master_tree_species.extend(members)
+        master_tree_species.update(members)
     with open(args.master_tree, 'w') as f:
-        for species in master_tree_species:
+        for species in sorted(master_tree_species):
             f.write(f'{species}\n')

@@ -15,7 +15,7 @@ rule align_gene_families:
         f"{snakemake_envs}/famsa.yml" 
     threads: 2
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000, "gene_cluster_reduction_chunk"),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 4000, "gene_cluster_reduction_chunk"),
         runtime = "2d",
     benchmark:
         f'{benchmarks_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.txt'
@@ -67,7 +67,7 @@ rule trim_gene_family_alignments:
     benchmark:
         f'{benchmarks_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.txt'
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 5000, 4000, "gene_cluster_reduction_chunk"),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 4000, "gene_cluster_reduction_chunk"),
         runtime = "2d"
     shell:
         """
@@ -127,7 +127,7 @@ rule predict_gene_trees:
         f"{snakemake_envs}/gene_trees.yml"
     threads: lambda wildcards, input: get_threads_chunk(wildcards, input, 0.5, 1, "gene_cluster_reduction_chunk"),
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 60000, 4000, "gene_cluster_reduction_chunk"),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 4000, 4000, "gene_cluster_reduction_chunk"),
     benchmark:
         f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
@@ -179,7 +179,7 @@ rule predict_gene_trees:
         fi
 
         if [[ $gene_tree_strategy == "fasttree" ]]; then
-            fasttree $bmge_input_file > $output_file
+            FastTreeMP $bmge_input_file > $output_file
         elif [[ $gene_tree_strategy == "iqtree" ]]; then
             unique_count=$(python {count_unique_sequences_py} "$bmge_input_file")
             echo "Unique sequences: $unique_count"
