@@ -20,8 +20,8 @@ if __name__ == '__main__':
     parent_parser.add_argument('--starting-clusters', help='mmseqs2 cluster file', required=True)
     parent_parser.add_argument('--output-csv', help='output file', required=True)
     parent_parser.add_argument('--output-clusters', help='output directory', required=True)
-    parent_parser.add_argument('--e_threshold', help='output directory', default=1e-7)
-    parent_parser.add_argument('--bits_threshold', help='output directory', default=200)
+    parent_parser.add_argument('--e-threshold', help='output directory', default=1e-7)
+    parent_parser.add_argument('--bits-threshold', help='output directory', default=200)
     args = parent_parser.parse_args()
 
     logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
@@ -49,7 +49,7 @@ if __name__ == '__main__':
     
     logging.info("Filtering the PLM cluster df to only significant hits")
     # Filter the df to only include rows where A. query and target are NOT the same, B. evalue is less than the threshold, and C. bits is greater than the threshold
-    df = df.filter((pl.col("query") != pl.col("target")) & (pl.col("evalue") < args.e_threshold) & (pl.col("bitscore") > args.bits_threshold))
+    df = df.filter((pl.col("query") != pl.col("target")) & (pl.col("evalue") < args.e_threshold) & (pl.col("bitscore") > int(args.bits_threshold)))
     # Save the filtered df to a csv file
     df.write_csv(args.output_csv)
 
