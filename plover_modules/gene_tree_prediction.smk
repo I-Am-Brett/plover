@@ -179,7 +179,13 @@ rule predict_gene_trees:
         fi
 
         if [[ $gene_tree_strategy == "fasttree" ]]; then
-            FastTreeMP $bmge_input_file > $output_file
+            fasttree_log_file = "$output_prefix.fasttree.log"
+            #If the input file is more than 1GB use the -fastest option
+            if [[ $bmge_input_file_size -gt 1000000000 ]]; then
+                FastTreeMP -fastest -log $fasttree_log_file $bmge_input_file > $output_prefix.contree
+            else
+                FastTreeMP -log $fasttree_log_file $bmge_input_file > $output_prefix.contree
+            fi
         elif [[ $gene_tree_strategy == "iqtree" ]]; then
             unique_count=$(python {count_unique_sequences_py} "$bmge_input_file")
             echo "Unique sequences: $unique_count"
@@ -193,9 +199,6 @@ rule predict_gene_trees:
         """
         
         # TODO: ADD THE FOLLOWING WHERE IT BELONGS ABOVE
-        # output_prefix="$gene_tree_output_dir/${{basename_file_without_extension}}"
-        # output_file="$output_prefix.contree"
-        # fasttree_log_file = "$output_prefix.fasttree.log"
 
 
         # if [[ $gene_tree_strategy == "fasttree" ]]; then
