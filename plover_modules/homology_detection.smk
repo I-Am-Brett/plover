@@ -163,33 +163,83 @@ rule plm_cluster_conversion:
         foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} >> {log}
         """
 
-rule reformat_plm_clusters:
+rule make_diamond_db:
+    input:
+        rep_clusters=f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta",
+        mmseqs2_done=f'{done_dir}/2_shared_genes_detection/mmseqs2.done',
+    output:
+        done=touch(f'{done_dir}/2_shared_genes_detection/make_diamond_db.done'),
+    conda:
+        "BrettDiamond"
+    params:
+        diamond_dir = f"{output_directory}/2_shared_genes_detection/diamond",
+        diamond_db = f"{output_directory}/2_shared_genes_detection/diamond/diamond_db",
+    threads: 1,
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 2000, 16000),
+        runtime = "2d",
+    log:
+        f'{log_dir}/2_shared_genes_detection/diamond/make_db.log'
+    shell:
+        """
+        mkdir -p {params.diamond_dir}
+        diamond makedb --in {input.rep_clusters} -d {params.diamond_db} >> {log}
+        """
+
+rule diamond_search:
+    input:
+        rep_clusters=f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta",
+        make_db_done = f"{done_dir}/2_shared_genes_detection/make_diamond_db.done",
+    output:
+        diamond_results = f"{output_directory}/2_shared_genes_detection/diamond/diamond_results.tsv",
+        done=touch(f'{done_dir}/2_shared_genes_detection/diamond_search.done'),
+    conda:
+        "BrettDiamond"
+    params:
+        diamond_db = f"{output_directory}/2_shared_genes_detection/diamond/diamond_db.dmnd",
+    threads: 4,
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 2000, 16000),
+        runtime = "2d",
+    log:
+        f'{log_dir}/2_shared_genes_detection/diamond/search.log'
+    shell:
+        """
+        diamond blastp -d {params.diamond_db} -q {input.rep_clusters} -o {output.diamond_results} --outfmt 6 -p {threads} >> {log}
+        """
+
+rule reformat_clusters:
     input:
         plm_cluster_done_conversion = f"{done_dir}/2_shared_genes_detection/plm_cluster_conversion.done",
+        diamond_search_done = f"{done_dir}/2_shared_genes_detection/diamond_search.done",
     output:
-        done=touch(f'{done_dir}/2_shared_genes_detection/plm_cluster_reformatted.done'),
+        done=touch(f'{done_dir}/2_shared_genes_detection/full_clustering.done'),
     conda:
         "pypy"
     params:
         starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         plm_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv',
+        diamond_results = f"{output_directory}/2_shared_genes_detection/diamond/diamond_results.tsv",
         output_csv = f'{output_directory}/2_shared_genes_detection/plm/filtered_plm_search.csv',
-        output_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_homolog_clusters.tsv',
+        output_clusters = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 10, 4000),
+        runtime = "1d",
+    log:
+        f'{log_dir}/2_shared_genes_detection/cluster_reformat.log'
     shell:
         """
-        python {reformat_clusters} --input {params.plm_clusters} --starting-clusters {params.starting_clusters} --output-clusters {params.output_clusters} --output-csv {params.output_csv}
+        python {reformat_clusters} --input {params.plm_clusters} --starting-clusters {params.starting_clusters} --output-clusters {params.output_clusters} --output-csv {params.output_csv} --blast {params.diamond_results} 
         """
 
 rule symlink_plm:
     input:
-        f'{done_dir}/2_shared_genes_detection/plm_cluster_reformatted.done'
+        f'{done_dir}/2_shared_genes_detection/full_clustering.done'
     output:
         done=touch(f'{done_dir}/3_final_homolog_clusters_symlink_plm.done'),
     params:
-        orthology_source = f'{output_directory}/2_shared_genes_detection/plm/plm_homolog_clusters.tsv',
+        orthology_source = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
         orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
     shell:
         """

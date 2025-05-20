@@ -103,7 +103,7 @@ rule run_speciesrax:
     resources:
         runtime = "1d",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 150, 16000),
-    threads: 20
+    threads: 1
     params:
         true_output_speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/master'),
         general_output_speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax'),
@@ -178,7 +178,7 @@ rule speciesraxes:
     resources:
         runtime = "2d",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 150, 4000), 
-    threads: 20
+    threads: 1
     params:
         output_speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/{family_file}'),
     shell:

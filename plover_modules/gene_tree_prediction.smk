@@ -179,7 +179,7 @@ rule predict_gene_trees:
         fi
 
         if [[ $gene_tree_strategy == "fasttree" ]]; then
-            fasttree_log_file = "$output_prefix.fasttree.log"
+            fasttree_log_file="$output_prefix.fasttree.log"
             #If the input file is more than 1GB use the -fastest option
             if [[ $bmge_input_file_size -gt 1000000000 ]]; then
                 FastTreeMP -fastest -log $fasttree_log_file $bmge_input_file > $output_prefix.contree
@@ -221,7 +221,7 @@ rule refine_gene_tree_folder:
     input:
         f'{done_dir}/8_all_gene_trees_done.done'
     output:
-        touch(f'{done_dir}/8_all_gene_trees_done.done')
+        touch(f'{done_dir}/8_all_gene_trees_refined.done')
     resources:
         mem_mb = 20000,
     threads: 1,
@@ -233,7 +233,7 @@ rule refine_gene_tree_folder:
 
 rule validate_gene_trees:
     input:
-        f'{done_dir}/8_all_gene_trees_done.done'
+        f'{done_dir}/8_all_gene_trees_refined.done'
     output:
         touch(f'{done_dir}/8_all_gene_trees_made_binary.done')
     resources:

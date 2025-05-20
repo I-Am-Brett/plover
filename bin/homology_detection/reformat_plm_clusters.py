@@ -10,7 +10,7 @@ import logging
 import sys
 import os
 import polars as pl
-from collections import defaultdict, Counter
+from collections import defaultdict, deque
 import pandas as pd
 from tqdm import tqdm
 
@@ -18,16 +18,18 @@ if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
     parent_parser.add_argument('--input', help='plm clusters output', required=True)
     parent_parser.add_argument('--starting-clusters', help='mmseqs2 cluster file', required=True)
+    parent_parser.add_argument('--blast', help='BLAST outfmt 6 TSV', required=False)
     parent_parser.add_argument('--output-csv', help='output file', required=True)
     parent_parser.add_argument('--output-clusters', help='output directory', required=True)
-    parent_parser.add_argument('--e-threshold', help='output directory', default=1e-7)
-    parent_parser.add_argument('--bits-threshold', help='output directory', default=200)
+    parent_parser.add_argument('--e-threshold', help='E-value threshold', default=1e-7, type=float)
+    parent_parser.add_argument('--bits-threshold', help='Bitscore threshold', default=200, type=float)
+    parent_parser.add_argument('--trace-rep', help='Trace and explain clustering path of this MMseqs2 rep (also a gene name)', required=False)
+    parent_parser.add_argument('--trace-connection', nargs=2, help='Trace how these two reps were connected')
     args = parent_parser.parse_args()
 
     logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
 
-    logging.info("Reading input file")
-    # Read the input tsv (it has no headers but is in the format [query,target,fident,alnlen,mismatch,gapopen,qstart,qend,tstart,tend,evalue,bits])
+    logging.info("Reading PLM cluster links")
     df = pl.read_csv(args.input, separator="\t", has_header=False)
     df = df.rename({
         "column_1": "query",
@@ -35,34 +37,27 @@ if __name__ == '__main__':
         "column_11": "evalue",
         "column_12": "bitscore"
     })
-    df = df.with_columns(pl.col("evalue").cast(pl.Float64),
-                            pl.col("bitscore").cast(pl.Float64))
-    df = df.select(["query", "target", "evalue", "bitscore"])
+    df = df.with_columns(
+        pl.col("evalue").cast(pl.Float64),
+        pl.col("bitscore").cast(pl.Float64)
+    ).select(["query", "target", "evalue", "bitscore"])
 
-    # Read the starting clusters
-    logging.info("Reading starting mmseqs2 clusters")
+    logging.info("Reading starting MMseqs2 clusters")
     starting_clusters = defaultdict(list)
     starting_clusters_df = pl.read_csv(args.starting_clusters, separator="\t", has_header=False)
-    starting_clusters_df = starting_clusters_df.rename({'column_1': "cluster", 'column_1': "gene"})
+    starting_clusters_df = starting_clusters_df.rename({'column_1': "cluster", 'column_2': "gene"})
     for row in starting_clusters_df.iter_rows():
         starting_clusters[row[0]].append(row[1])
-    
-    logging.info("Filtering the PLM cluster df to only significant hits")
-    # Filter the df to only include rows where A. query and target are NOT the same, B. evalue is less than the threshold, and C. bits is greater than the threshold
-    df = df.filter((pl.col("query") != pl.col("target")) & (pl.col("evalue") < args.e_threshold) & (pl.col("bitscore") > int(args.bits_threshold)))
-    # Save the filtered df to a csv file
+
+    logging.info("Filtering PLM links")
+    df = df.filter(
+        (pl.col("query") != pl.col("target")) &
+        (pl.col("evalue") < args.e_threshold) &
+        (pl.col("bitscore") > args.bits_threshold)
+    ).select(["query", "target"])
     df.write_csv(args.output_csv)
 
-    # Remove the evalue and bits columns
-    df = df.select(["query", "target"])
-
-    # The df items are the starting clusters. I.e.: where the starting clusters are clusters of genes, the df is comparing the clusters as a whole against each-other.
-    # We want to perform single-linkage clustering on the df to find clusters of clusters.
-    # If they cooccur on the same row, they are in the same super-cluster (via single-linkage clustering).
-    # If any clusters don't appear at all in the df, they are still in their own super cluster.
-    # We want to label every super cluster numerically.
-
-    logging.info("Performing single-linkage clustering")
+    logging.info("Building initial PLM superclusters")
     cluster_links = df.iter_rows()
     cluster_to_set = {}
     super_clusters = []
@@ -73,7 +68,6 @@ if __name__ == '__main__':
 
         if set_a and set_b:
             if set_a is not set_b:
-                # Merge the two sets
                 set_a.update(set_b)
                 for item in set_b:
                     cluster_to_set[item] = set_a
@@ -89,27 +83,105 @@ if __name__ == '__main__':
             super_clusters.append(new_set)
             cluster_to_set[a] = new_set
             cluster_to_set[b] = new_set
-        
-    # Add singleton clusters that never appeared in the df
+
     all_clusters = set(starting_clusters.keys())
     linked_clusters = set(cluster_to_set.keys())
     singleton_clusters = all_clusters - linked_clusters
     for cluster in singleton_clusters:
         super_clusters.append(set([cluster]))
-    
-    logging.info(f"Found {len(super_clusters)} super clusters")
 
-    # Flatten into cluster_id, gene
+    logging.info(f"Initial PLM superclusters: {len(super_clusters)}")
+
+    refined_super_clusters = []
+    blast_adj = defaultdict(set)
+    blast_df = None
+
+    if args.blast:
+        logging.info("Reading and indexing BLAST similarity")
+        blast_df = pd.read_csv(args.blast, sep="\t", header=None)
+        blast_df.columns = ["query", "target", "pident", "alnlen", "mismatch", "gapopen", "qstart", "qend", "tstart", "tend", "evalue", "bitscore"]
+        blast_df = blast_df[["query", "target", "evalue", "bitscore"]]
+        blast_df = blast_df[
+            (blast_df["bitscore"] > 99) &
+            (blast_df["query"] != blast_df["target"])
+        ]
+
+        for _, row in blast_df.iterrows():
+            a, b = row["query"], row["target"]
+            blast_adj[a].add(b)
+            blast_adj[b].add(a)
+
+        logging.info("Refining superclusters via BFS")
+        for reps in tqdm(super_clusters, desc="Refining"):
+            reps = set(reps)
+            seen = set()
+            for rep in reps:
+                if rep in seen:
+                    continue
+                queue = [rep]
+                component = set()
+                while queue:
+                    current = queue.pop()
+                    if current in seen or current not in reps:
+                        continue
+                    seen.add(current)
+                    component.add(current)
+                    neighbors = blast_adj.get(current, set()) & reps
+                    queue.extend(neighbors - seen)
+                refined_super_clusters.append(component)
+    else:
+        logging.info("No BLAST file provided — skipping refinement")
+        refined_super_clusters = super_clusters
+
+    logging.info(f"Refined superclusters: {len(refined_super_clusters)}")
+
     final_clusters = defaultdict(list)
-    for cluster_id, cluster in enumerate(super_clusters):
-        for c in cluster:
-            genes = starting_clusters[c]
-            for gene in genes:
+    for cluster_id, cluster in enumerate(refined_super_clusters):
+        for rep in cluster:
+            for gene in starting_clusters.get(rep, []):
                 final_clusters[cluster_id].append(gene)
-    
-    # Convert the final clusters to a dataframe. Every gene is a new line, and the cluster_id repeats for every gene.
-    # The dataframe should be in the format cluster_id, gene
+
     with open(args.output_clusters, 'w') as out:
         for cluster_id, genes in final_clusters.items():
             for gene in genes:
                 out.write(f"{cluster_id}\t{gene}\n")
+
+    if args.trace_connection:
+        source, target = args.trace_connection
+        logging.info(f"Tracing connection path from {source} to {target}")
+
+        if source not in blast_adj or target not in blast_adj:
+            logging.warning("One or both reps not in BLAST adjacency graph.")
+        else:
+            prev = {source: None}
+            queue = deque([source])
+            found = False
+
+            while queue:
+                current = queue.popleft()
+                if current == target:
+                    found = True
+                    break
+                for neighbor in blast_adj[current]:
+                    if neighbor not in prev:
+                        prev[neighbor] = current
+                        queue.append(neighbor)
+
+            if not found:
+                logging.warning(f"No path found between {source} and {target}.")
+            else:
+                path = []
+                node = target
+                while node is not None:
+                    path.append(node)
+                    node = prev[node]
+                path.reverse()
+
+                with open(f"{args.output_clusters}.trace_path_{source}_to_{target}.txt", 'w') as f:
+                    f.write(f"Path from {source} to {target}:\n")
+                    f.write(" → ".join(path) + "\n\n")
+                    for i in range(len(path) - 1):
+                        a, b = path[i], path[i+1]
+                        row = blast_df[((blast_df["query"] == a) & (blast_df["target"] == b)) |
+                                       ((blast_df["query"] == b) & (blast_df["target"] == a))].iloc[0]
+                        f.write(f"{a} merged with {b} (bitscore={row['bitscore']}, evalue={row['evalue']})\n")
