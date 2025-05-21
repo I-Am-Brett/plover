@@ -176,7 +176,7 @@ rule make_diamond_db:
         diamond_db = f"{output_directory}/2_shared_genes_detection/diamond/diamond_db",
     threads: 1,
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 2000, 16000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 500, 16000),
         runtime = "2d",
     log:
         f'{log_dir}/2_shared_genes_detection/diamond/make_db.log'
@@ -199,7 +199,7 @@ rule diamond_search:
         diamond_db = f"{output_directory}/2_shared_genes_detection/diamond/diamond_db.dmnd",
     threads: 4,
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 2000, 16000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 500, 16000),
         runtime = "2d",
     log:
         f'{log_dir}/2_shared_genes_detection/diamond/search.log'
