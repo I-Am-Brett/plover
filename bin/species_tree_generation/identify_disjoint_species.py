@@ -59,22 +59,22 @@ if __name__ == '__main__':
     species_to_idx = {sp: idx for idx, sp in enumerate(all_species)}
     gene_trees = sorted(Path(args.gene_trees).rglob('*.contree'))
     binary_matrix = np.zeros((len(gene_trees), len(all_species)), dtype=bool)
+    leaf_pattern = re.compile(r'(?<=[(,])([A-Za-z0-9\-\.]+_[A-Za-z0-9\-\.]+)(?=[:),])')
+
 
     for i, path in enumerate(tqdm(gene_trees, desc="Building matrix")):
         try:
             with path.open('r') as f:
                 tree_str = f.readline().strip()
-                tree = Tree(tree_str)
+            matches = leaf_pattern.findall(tree_str)
         except:
             tqdm.write(f"Bad tree: {path}")
             continue
-
-        row = binary_matrix[i]
-        for leaf in tree:
-            species = leaf.name.split('_', 1)[0]
+        for leaf in matches:
+            species = leaf.split('_', 1)[0]
             idx = species_to_idx.get(species)
             if idx is not None:
-                row[idx] = True
+                binary_matrix[i, idx] = True
 
     #Create a pandas DataFrame from the numpy matrix
     #The index is the gene ID
