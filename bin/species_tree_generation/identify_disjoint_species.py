@@ -15,6 +15,7 @@ import scipy.spatial.distance as ssd
 from tqdm import tqdm
 import re
 from ete3 import Tree
+from pathlib import Path
 
 if __name__ == '__main__':
     #Parse arguments
@@ -56,21 +57,24 @@ if __name__ == '__main__':
     all_species = list(nucleotides.keys())
     all_species = sorted(all_species)
     species_to_idx = {sp: idx for idx, sp in enumerate(all_species)}
+    gene_trees = sorted(Path(args.gene_trees).rglob('*.contree'))
     binary_matrix = np.zeros((len(gene_trees), len(all_species)), dtype=bool)
 
-    for i, gene_tree in enumerate(tqdm(gene_trees, desc="Building gene presence/absence matrix")):
-        species_in_tree = set()
-        with open(gene_tree, 'r') as f:
-            try:
-                tree = Tree(f.readline().strip())
-            except:
-                print(f"Malformed tree in {gene_tree}, won't be using it")
-                continue
-            for leaf in tree:
-                species, gene = leaf.name.split('_')
-                species_in_tree.add(species)
-        for tree_sp in species_in_tree:
-            binary_matrix[i, species_to_idx[tree_sp]] = True
+    for i, path in enumerate(tqdm(gene_trees, desc="Building matrix")):
+        try:
+            with path.open('r') as f:
+                tree_str = f.readline().strip()
+                tree = Tree(tree_str)
+        except:
+            tqdm.write(f"⚠️ Bad tree: {path}")
+            continue
+
+        row = binary_matrix[i]
+        for leaf in tree:
+            species = leaf.name.split('_', 1)[0]
+            idx = species_to_idx.get(species)
+            if idx is not None:
+                row[idx] = True
 
     #Create a pandas DataFrame from the numpy matrix
     #The index is the gene ID
