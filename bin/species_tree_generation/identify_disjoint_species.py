@@ -55,7 +55,7 @@ if __name__ == '__main__':
 
     all_species = list(nucleotides.keys())
     all_species = sorted(all_species)
-
+    species_to_idx = {sp: idx for idx, sp in enumerate(all_species)}
     binary_matrix = np.zeros((len(gene_trees), len(all_species)), dtype=bool)
 
     for i, gene_tree in enumerate(tqdm(gene_trees, desc="Building gene presence/absence matrix")):
@@ -70,7 +70,7 @@ if __name__ == '__main__':
                 species, gene = leaf.name.split('_')
                 species_in_tree.add(species)
         for tree_sp in species_in_tree:
-            binary_matrix[i, all_species.index(tree_sp)] = 1
+            binary_matrix[i, species_to_idx[tree_sp]] = True
 
     #Create a pandas DataFrame from the numpy matrix
     #The index is the gene ID
