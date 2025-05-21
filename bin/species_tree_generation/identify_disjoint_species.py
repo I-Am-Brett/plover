@@ -66,7 +66,7 @@ if __name__ == '__main__':
                 tree_str = f.readline().strip()
                 tree = Tree(tree_str)
         except:
-            tqdm.write(f"⚠️ Bad tree: {path}")
+            tqdm.write(f"Bad tree: {path}")
             continue
 
         row = binary_matrix[i]
