@@ -13,13 +13,14 @@ monophyletic_tester = f'{snakemake_dir}/species_tree_generation/monophyletic_tes
 
 checkpoint prepare_genome_list:
     input:
-        gene_trees_binarised_done = f'{done_dir}/8_all_gene_trees_made_binary.done',
+        gene_trees_cleaned = f'{done_dir}/9_all_gene_trees_compressed.done',
         chosen_paths=f'{output_directory}/4_reduce_gene_families/orthology_clusters_subset'
     output:
         genome_list_folder=directory(f'{output_directory}/10_species_tree_generation/genome_lists'),
         done_file=touch(f'{done_dir}/10_species_tree_generation/prepare_genome_list.done'),
     params:
-        gene_trees_dir = f'{output_directory}/8_gene_trees',
+        gene_trees_file = f'{output_directory}/9_gene_trees_clean/contrees.txt',
+        gene_trees_names = f'{output_directory}/9_gene_trees_clean/contrees_id.txt',
         full_nucleotide_list = f'{output_directory}/nucleotide_list.txt',
         original_matrix = f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv',
         frankenstein_folder = f'{output_directory}/10_species_tree_generation',
@@ -27,14 +28,15 @@ checkpoint prepare_genome_list:
         "pypy"
     resources:
         runtime = "1d",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 100, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000),
     log:
         f"{log_dir}/10_species_tree_generation/prepare_genome_list.log"
+    threads: 1
     shell:
         """
         mkdir -p {params.frankenstein_folder}
         mkdir -p {output.genome_list_folder}
-        pypy {prepare_genome_list_py} --gene_trees {params.gene_trees_dir} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --frankenstein-folder {params.frankenstein_folder} --original-matrix {params.original_matrix} &> {log}
+        pypy {prepare_genome_list_py} --gene-trees {params.gene_trees_file} --gene-names {params.gene_trees_names} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --frankenstein-folder {params.frankenstein_folder} --original-matrix {params.original_matrix} &> {log}
         """
 
 def detect_disjoint_sets(wildcards):

@@ -22,7 +22,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--output-csv', help='output file', required=True)
     parent_parser.add_argument('--output-clusters', help='output directory', required=True)
     parent_parser.add_argument('--e-threshold', help='E-value threshold', default=1e-7, type=float)
-    parent_parser.add_argument('--bits-threshold', help='Bitscore threshold', default=200, type=float)
+    parent_parser.add_argument('--bits-threshold', help='Bitscore threshold', default=500, type=float)
     parent_parser.add_argument('--trace-rep', help='Trace and explain clustering path of this MMseqs2 rep (also a gene name)', required=False)
     parent_parser.add_argument('--trace-connection', nargs=2, help='Trace how these two reps were connected')
     args = parent_parser.parse_args()
@@ -54,7 +54,7 @@ if __name__ == '__main__':
         (pl.col("query") != pl.col("target")) &
         (pl.col("evalue") < args.e_threshold) &
         (pl.col("bitscore") > args.bits_threshold)
-    ).select(["query", "target"])
+    ).select(["query", "target", "evalue", "bitscore"])
     df.write_csv(args.output_csv)
 
     logging.info("Building initial PLM superclusters")
@@ -62,7 +62,7 @@ if __name__ == '__main__':
     cluster_to_set = {}
     super_clusters = []
 
-    for a, b in tqdm(cluster_links, desc="Clustering"):
+    for a, b, c, d in tqdm(cluster_links, desc="Clustering"):
         set_a = cluster_to_set.get(a)
         set_b = cluster_to_set.get(b)
 
@@ -100,9 +100,10 @@ if __name__ == '__main__':
         logging.info("Reading and indexing BLAST similarity")
         blast_df = pd.read_csv(args.blast, sep="\t", header=None)
         blast_df.columns = ["query", "target", "pident", "alnlen", "mismatch", "gapopen", "qstart", "qend", "tstart", "tend", "evalue", "bitscore"]
-        blast_df = blast_df[["query", "target", "evalue", "bitscore"]]
+        blast_df = blast_df[["query", "target", "evalue", "bitscore", "pident"]]
         blast_df = blast_df[
-            (blast_df["bitscore"] > 99) &
+            (blast_df["bitscore"] > 50) &
+            (blast_df["pident"] > 30.0) &
             (blast_df["query"] != blast_df["target"])
         ]
 
@@ -184,4 +185,4 @@ if __name__ == '__main__':
                         a, b = path[i], path[i+1]
                         row = blast_df[((blast_df["query"] == a) & (blast_df["target"] == b)) |
                                        ((blast_df["query"] == b) & (blast_df["target"] == a))].iloc[0]
-                        f.write(f"{a} merged with {b} (bitscore={row['bitscore']}, evalue={row['evalue']})\n")
+                        f.write(f"{a} merged with {b} (bitscore={row['bitscore']}, evalue={row['evalue']}, pident={row['pident']})\n")

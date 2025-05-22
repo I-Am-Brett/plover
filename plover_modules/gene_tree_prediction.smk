@@ -190,25 +190,13 @@ rule predict_gene_trees:
             unique_count=$(python {count_unique_sequences_py} "$bmge_input_file")
             echo "Unique sequences: $unique_count"
             if [[ "$unique_count" -le 4 ]]; then
-                iqtree -st AA -s "$bmge_input_file" -keep-ident -nt AUTO -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
+                iqtree -st AA -s "$bmge_input_file" -keep-ident -nt AUTO -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix" -safe
             else
-                iqtree -st AA -s "$bmge_input_file" -nt AUTO -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix"
+                iqtree -st AA -s "$bmge_input_file" -nt AUTO -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix" -safe
             fi
         fi
         '
         """
-        
-        # TODO: ADD THE FOLLOWING WHERE IT BELONGS ABOVE
-
-
-        # if [[ $gene_tree_strategy == "fasttree" ]]; then
-        #     #If the input file is more than 1GB use the -fastest option
-        #     if [[ $bmge_input_file_size -gt 1000000000 ]]; then
-        #         FastTreeMP -fastest -log $fasttree_log_file $bmge_input_file > $output_file
-        #     else
-        #         FastTreeMP -log $fasttree_log_file $bmge_input_file > $output_file
-        #     fi
-        # elif [[ $gene_tree_strategy == "iqtree" ]]; then
 
 
 rule gene_trees_done:
@@ -221,21 +209,22 @@ rule refine_gene_tree_folder:
     input:
         f'{done_dir}/8_all_gene_trees_done.done'
     output:
-        touch(f'{done_dir}/8_all_gene_trees_refined.done')
+        touch(f'{done_dir}/9_all_gene_trees_refined.done')
     resources:
         mem_mb = 20000,
     threads: 1,
     shell:
         """
-        tar --exclude='*.contree' -czvf {output_directory}/8_gene_tree_support.tar.gz -C {output_directory} 8_gene_trees
+        mkdir -p {output_directory}/9_gene_trees_clean
+        tar --exclude='*.contree' -czvf {output_directory}/9_gene_trees_clean/support.tar.gz -C {output_directory} 8_gene_trees
         find {output_directory}/8_gene_trees -type f -not -name '*.contree' -delete
         """
 
 rule validate_gene_trees:
     input:
-        f'{done_dir}/8_all_gene_trees_refined.done'
+        f'{done_dir}/9_all_gene_trees_refined.done'
     output:
-        touch(f'{done_dir}/8_all_gene_trees_made_binary.done')
+        touch(f'{done_dir}/9_all_gene_trees_made_binary.done')
     resources:
         mem_mb=8000,
         runtime = "1d"
@@ -243,3 +232,27 @@ rule validate_gene_trees:
         f"{snakemake_envs}/ape_R.yml"
     shell:
         'Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees'
+
+rule compress_gene_trees:
+    input:
+        f'{done_dir}/9_all_gene_trees_made_binary.done'
+    output:
+        touch(f'{done_dir}/9_all_gene_trees_compressed.done')
+    resources:
+        mem_mb=8000,
+        runtime = "1d"
+    conda:
+        f"{snakemake_envs}/ape_R.yml"
+    params:
+        gene_tree_folder = f"{output_directory}/8_gene_trees",
+        output_trees = f"{output_directory}/9_gene_trees_clean/contrees.txt",
+        output_order = f"{output_directory}/9_gene_trees_clean/contree_ids.txt",
+        output_gene_locations = f"{output_directory}/9_gene_trees_clean/contree_locations.txt",
+    shell:
+        """
+        find {params.gene_tree_folder} -name '*.contree' | sort > {params.output_gene_locations}
+        while read path; do
+            echo $(basename $path) >> {params.output_order}
+            head -n 1 $path >> {params.output_trees}
+        done < {params.output_gene_locations}
+        """
