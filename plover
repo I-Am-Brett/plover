@@ -95,9 +95,9 @@ fi
 
 # Decide which snakemake command to run
 if [[ "$SETUP_MODE" = true ]]; then
-    SNAKEMAKE_CMD="snakemake --snakefile $SETUPFILE --conda-frontend conda --use-conda --conda-prefix $CONDA_PREFIX $PROFILE_CMND $CORES_CMD --config standalone=True --until all_setup $EXTRA_ARGS"
+    SNAKEMAKE_CMD="snakemake --snakefile $SETUPFILE --conda-frontend conda --rerun-triggers mtime --use-conda --conda-prefix $CONDA_PREFIX $PROFILE_CMND $CORES_CMD --config standalone=True --until all_setup $EXTRA_ARGS"
 else
-    SNAKEMAKE_CMD="snakemake --snakefile $SNAKEFILE --configfile $CONFIG $PROFILE_CMND --conda-frontend conda --conda-prefix $CONDA_PREFIX --use-conda $CORES_CMD $EXTRA_ARGS"
+    SNAKEMAKE_CMD="snakemake --snakefile $SNAKEFILE --configfile $CONFIG $PROFILE_CMND --conda-frontend conda --rerun-triggers mtime --conda-prefix $CONDA_PREFIX --use-conda $CORES_CMD $EXTRA_ARGS"
 fi
 
 # Print the command
