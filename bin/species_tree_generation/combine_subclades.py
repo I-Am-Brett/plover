@@ -17,17 +17,16 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Graft subclade trees onto the master tree')
     parser.add_argument('--input', type=str, help='The SpeciesRax folder')
     parser.add_argument('--output', type=str, help='The output folder')
-    parser.add_argument('--master', type=str, help='The master tree file')
-    parser.add_argument('--functional-groups', type=str, help='The functional groups file')
+    parser.add_argument('--backbone', type=str, help='The master tree file')
     args = parser.parse_args()
 
     # Create a list of tree names (e.g., args.input/{name}/species_trees/inferred_species_tree.newick)
     all_species_trees = []
-    all_species_trees = [subclade for subclade in os.listdir(args.input) if subclade != "master"]
+    all_species_trees = [subclade for subclade in os.listdir(args.input) if subclade != "backbone"]
 
     # Load the master tree
     #master_tree = ete3.Tree(os.path.join(args.input, "master", "species_trees", "inferred_species_tree.newick"), format=1)
-    master_tree = ete3.Tree(args.master, format=1)
+    master_tree = ete3.Tree(args.backbone, format=1)
 
 
     overwrite_root = False

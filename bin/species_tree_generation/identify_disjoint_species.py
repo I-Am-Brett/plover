@@ -16,6 +16,7 @@ from pathlib import Path
 from ete3 import Tree
 from scipy.sparse import csr_matrix
 import networkx as nx
+from make_gene_matrix import make_matrix
 
 # FAST Union-Find implementation
 class UnionFind:
@@ -56,60 +57,11 @@ if __name__ == '__main__':
     parser.add_argument('--gene-trees', type=str, help='Path to the gene trees file')
     parser.add_argument('--gene-names', type=str, help='Path to the gene names file.')
     parser.add_argument('--output', type=str, help='Path to the output directory.')
-    parser.add_argument('--original-matrix', type=str, help='Path to the original gene presence/absence matrix (CSV).')
     parser.add_argument('--nucleotide-list', type=str, help='The nucleotide directory paths.')
     parser.add_argument('--frankenstein-folder', type=str, help='The Frankenstein folder.')
     args = parser.parse_args()
 
-    #Read in the nucleotide list as a dictionary.
-    #The nucleotide list is a newline-separated list of genome file paths.
-    #Need to determine the genome ID from the file path.
-    #The last part of the file path is the genome ID (without special characters) (e.g. /path/to/my_genome_file.fasta -> mygenomefile)
-    #The key is the genome ID, the value is the genome file path
-    nucleotides = {}
-    with open(args.nucleotide_list, 'r') as f:
-        for line in f:
-            file_path = line.strip()
-            genome_id = os.path.basename(file_path)
-            genome_id = genome_id.split('.')[0]
-            genome_id = re.sub(r'\W|_', '', genome_id)
-            nucleotides[genome_id] = file_path
-
-    #Read in all the .contree files in the gene_trees directory.
-    #All the tree leaves are in the format "species_GeneID"
-    #Identify which species are present with which genes and create a gene presence/absence matrix in numpy format.
-    #The matrix is a binary matrix where 1 indicates the gene is present in the species and 0 indicates the gene is absent.
-    #The matrix is in alphabetical order by species (columns) and genes (rows).
-
-    all_species = list(nucleotides.keys())
-    all_species = sorted(all_species)
-    species_to_idx = {sp: idx for idx, sp in enumerate(all_species)}
-    
-    # Read the gene tree names file and save to a list.
-    gene_tree_names = []
-    with open(args.gene_trees, 'r') as f:
-        for line in f:
-            gene_tree_names.append(line.strip().split('.')[0])
-    
-    # Make the binary matrix
-    logging.info("Building binary matrix")
-    binary_matrix = np.zeros((len(gene_tree_names), len(all_species)), dtype=bool)
-    with open(args.gene_trees, 'r') as f:
-        for i, line in enumerate(tqdm(f, desc="Building binary matrix", total=len(gene_tree_names))):
-            gene_tree = line.strip()
-            tree = Tree(gene_tree)
-            species_in_tree = set(leaf.name.split('_')[0] for leaf in tree.get_leaves())
-            species_in_tree_indices = [species_to_idx[sp] for sp in species_in_tree]
-            binary_matrix[i, species_in_tree_indices] = True
-
-    # Convert binary matrix into pandas DataFrame
-    logging.info("Assigning species and gene IDs to the matrix")
-    matrix = pd.DataFrame(binary_matrix, index=[os.path.basename(x).split('.')[0] for x in gene_tree_names], columns=all_species)
-    matrix = matrix.astype(int)
-
-    logging.info("Removing columns that are all 0s (Species with no genes)")
-    matrix = matrix.loc[:, (matrix != 0).any(axis=0)]
-    logging.info(f"Matrix shape after removing empty columns: {matrix.shape}")
+    matrix, nucleotides = make_matrix(args.gene_trees, args.gene_names, args.nucleotide_list)
 
     # REPLACEMENT: Disjoint sets via union-find
     logging.info("Clustering species by shared gene presence (fast union-find)")
@@ -136,6 +88,7 @@ if __name__ == '__main__':
 
     # Write out disjoint sets
     logging.info(f'Writing disjoint sets to {args.output}')
+    os.makedirs(args.output, exist_ok=True)
     for i, disjoint_set in enumerate(disjoint_sets):
         with open(os.path.join(args.output, f'set_{i}.txt'), 'w') as f:
             for genome in disjoint_set:
@@ -149,24 +102,31 @@ if __name__ == '__main__':
             for genome in disjoint_set:
                 f.write(f'{i},{genome}\n')
 
-    # Write gene presence/absence matrix per disjoint set
-    logging.info("Creating gene presence/absence matrices for each disjoint set")
-    for i, disjoint_set in enumerate(tqdm(disjoint_sets)):
-        os.makedirs(os.path.join(args.frankenstein_folder, str(i)), exist_ok=True)
-        os.makedirs(os.path.join(args.frankenstein_folder, str(i), "matrices"), exist_ok=True)
-        matrix_subset = matrix[list(disjoint_set)]
-        matrix_subset.to_csv(os.path.join(args.frankenstein_folder, str(i), "matrices", 'final.csv'))
-
-    # Load original matrix and clean it
-    matrix = pd.read_csv(args.original_matrix, index_col=0)
-    matrix = matrix.loc[:, (matrix != 0).any(axis=0)]
-
-    # Drop unused species
-    species_to_delete = set(matrix.columns) - set([species for disjoint_set in disjoint_sets for species in disjoint_set])
-    matrix = matrix.drop(columns=species_to_delete)
-    matrix = matrix[sorted(matrix.columns)]
-
-    # Save original matrix per disjoint set
+    logging.info("Identifying genes for each disjoint set")
+    disjoint_gene_names = {i: set() for i in range(len(disjoint_sets))}
+    disjoint_genes = {i: set() for i in range(len(disjoint_sets))}
     for i, disjoint_set in enumerate(disjoint_sets):
-        matrix_subset = matrix[list(disjoint_set)]
-        matrix_subset.to_csv(os.path.join(args.frankenstein_folder, str(i), "matrices", 'original.csv'))
+        for genome in disjoint_set:
+            # Get the gene names for this genome
+            gene_names = matrix.index[matrix.loc[:, genome] == 1].tolist()
+            disjoint_gene_names[i].update(gene_names)
+
+    # Open the gene trees file and the gene names file.
+    # Loop through the disjoint_gene_names, identify the row number that matches the gene name, and save the corresponding gene tree line to the disjoint_genes dictionary.
+    logging.info("Identifying gene trees for each disjoint set")
+    for i, disjoint_set in tqdm(enumerate(disjoint_sets), desc="Processing disjoint sets", total=len(disjoint_sets)):
+        gene_positions = []
+        os.makedirs(os.path.join(args.frankenstein_folder, str(i)), exist_ok=True)
+        with open(os.path.join(args.frankenstein_folder, str(i), "gene_names.txt"), 'w') as writing_gene_names_file:
+            with open(args.gene_names, 'r') as reading_gene_names_file:
+                # Loop through the gene names file and identify rows that have the same gene name as the disjoint set's gene names
+                for j, line in enumerate(reading_gene_names_file):
+                    gene_name = line.strip().split('.')[0]
+                    if gene_name in disjoint_gene_names[i]:
+                        gene_positions.append(j)
+                        writing_gene_names_file.write(f"{gene_name}\n")
+        with open(os.path.join(args.frankenstein_folder, str(i), "all_gene_trees.txt"), 'w') as writing_gene_trees_file:
+            with open(args.gene_trees, 'r') as reading_gene_trees_file:
+                for j, line in enumerate(reading_gene_trees_file):
+                    if j in gene_positions:
+                        writing_gene_trees_file.write(line.strip() + '\n')

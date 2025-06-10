@@ -13,6 +13,9 @@ from collections import defaultdict, Counter
 import ete3
 import copy
 from tqdm import tqdm
+import re
+from make_gene_matrix import make_matrix
+import logging
 
 def strip_all_extensions(filename):
     base = filename
@@ -24,53 +27,61 @@ def strip_all_extensions(filename):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Add outgroups to the gene presence/absence matrix.')
-    parser.add_argument('--matrix', type=str, help='Path to the gene presence/absence matrix (CSV).')
-    parser.add_argument('--species', type=str, help='Path to the clusters file (CSV).')
-    parser.add_argument('--genes', type=str, help='Path to the gene trees.')
+    parser.add_argument('--clusters', type=str, help='Path to the clusters file (CSV).')
+    parser.add_argument('--species', type=str, help='Path to the disjoint species file')
+    parser.add_argument('--genes', type=str, help='Path to the gene trees file.')
+    parser.add_argument('--genes-key', type=str, help='Path to the gene names file (newline-delimitted... same order as the genes file).')
     parser.add_argument('--type', type=str, help='Master or subclades.')
     parser.add_argument('--output-families', type=str, help='Path to the output directory.')
     parser.add_argument('--output-genes', type=str, help='Path to the outgroups file.')
     args = parser.parse_args()
 
+    # Logging setup
+    loglevel = logging.INFO
+    logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+
     # Read in the gene presence/absence matrix
-    matrix = pd.read_csv(args.matrix, index_col=0)
+    matrix, nucleotides = make_matrix(args.genes, args.genes_key, args.species)
 
     # Read in the species file
     species = defaultdict(list)
-    if args.type == 'master':
-        # The species file is a plain newline-separated list of species
-        with open(args.species, 'r') as species_file:
-            for line in species_file:
-                species['master'].append(line.strip())
+    if args.type == 'backbone':
+        clusters = pd.read_csv(args.clusters)
+        for _, rows in clusters.iterrows():
+            cluster_name, genome_name = rows['cluster_id'], rows['representative']
+            species['backbone'].append(genome_name)
     else:
         # The species file is a CSV with the columns "subclade" and "genome" (unlabelled)
-        clusters = pd.read_csv(args.species, header=None, names=['subclade', 'genome'])
+        clusters = pd.read_csv(args.clusters, header=None, names=['subclade', 'genome'])
         for _, rows in clusters.iterrows():
             species[rows['subclade']].append(rows['genome'])
 
-    # Loop through each cluster and identify what species are present using the clusters dict.
-    # Determine which gene trees have 4 or more species in that cluster using the matrix.
-    # Open the gene tree file and prune out any species that aren't the "cluster" species... (The leaf names are in the format "{Genome ID}_{Gene ID}" so need to split on the underscore)
-    # Do a check that there are at least 4 species in the tree after pruning and note the species.
-    # Write the pruned tree to the path "{output}/pruned_trees/{cluster}/{gene_tree}.pruned"
-    # Append "gene tree xyz used with abc species" to a log file "{output}/logs/{cluster}.txt"
-
     # Pre-load all gene trees
     all_gene_tree_objects = {}
-    for root, dirs, files in tqdm(os.walk(args.genes), desc="Pre-loading gene trees"):
-        for file in files:
-            if file.endswith(".contree"):
-                gene_tree_basename = strip_all_extensions(file)
-                all_gene_tree_objects[gene_tree_basename] = ete3.Tree(os.path.join(root, file), format=1)
-    #all_gene_tree_objects = {os.path.splitext(os.path.splitext(gene)[0])[0]: ete3.Tree(os.path.join(args.genes, gene), format=1) for gene in tqdm(all_gene_tree_paths, desc="Pre-loading gene trees")}
-    #all_gene_tree_objects = {gene: ete3.Tree(os.path.join(args.genes, gene), format=1) for gene in tqdm(all_gene_tree_paths, desc="Pre-loading gene trees")}
+    all_gene_names = []
+
+    with open(args.genes_key, 'r') as gene_names_file:
+        for line in tqdm(gene_names_file, desc="Processing gene names", unit="file"):
+            gene_name_with_extension = line.strip()
+            gene_name = strip_all_extensions(gene_name_with_extension)
+            all_gene_names.append(gene_name)
+    logging.info(f"First 10 gene names: {all_gene_names[:10]}")
+
+
+    with open(args.genes, 'r') as gene_trees_file:
+        for i, line in enumerate(tqdm(gene_trees_file, desc="Processing gene trees")):
+            gene_tree_line = line.strip()
+            if gene_tree_line:
+                gene_name = all_gene_names[i]
+                all_gene_tree_objects[gene_name] = ete3.Tree(gene_tree_line, format=1)
+    
     all_gene_tree_species_names = {}
     for gene_tree in tqdm(all_gene_tree_objects.keys(), desc="Pre-learning gene tree leaf names"):
         gene_tree_species = [leaf for leaf in all_gene_tree_objects[gene_tree].get_leaf_names()]
         all_gene_tree_species_names[gene_tree] = gene_tree_species
 
     # Create the output directories
-    if args.type == 'master':
+    if args.type == 'backbone':
         os.makedirs(args.output_families, exist_ok=True)
         os.makedirs(args.output_genes, exist_ok=True)
 
@@ -79,11 +90,13 @@ if __name__ == '__main__':
 
         # Determine the species in the cluster
         cluster_species = set(species[cluster])
+        logging.info(f"Processing cluster {cluster} with species: {', '.join(cluster_species)}")
 
         # Create copy of the matrix with only the cluster species and get the genes to use
         matrix_copy = matrix.copy()
         matrix_copy = matrix_copy.loc[:, matrix_copy.columns.isin(cluster_species)]
         genes_to_use = matrix_copy.index[matrix_copy.any(axis=1)].tolist()
+        logging.info(f"Cluster {cluster} has {len(genes_to_use)} genes to use.")
 
         # Loop through each gene tree that is used by the cluster
         for gene in genes_to_use:
@@ -94,19 +107,20 @@ if __name__ == '__main__':
                 if len(active_tree_species_to_keep) >3:
                     active_tree.prune(active_tree_species_to_keep)
                     active_tree.write(outfile=os.path.join(args.output_genes, str(cluster), f"{gene}.tree.pruned"))
+        logging.info(f"Finished processing cluster {cluster}.")
 
 
     # Create the families file.
-    # Loop through each tree folder
     for folder in os.listdir(os.path.join(args.output_genes)):
         if folder not in species.keys():
             continue
+
         gene_trees = [os.path.join(args.output_genes, folder, gene) for gene in os.listdir(os.path.join(args.output_genes, folder)) if gene.endswith(".tree.pruned")]
+
         if len(gene_trees) > 0:
-            # Open the families file for writing
             with open(os.path.join(args.output_families, f"families_{folder}.txt"), 'w') as fam_file:
                 fam_file.write(f"[FAMILIES]\n")
-                # Loop through each gene tree
                 for i, gene in enumerate(gene_trees):
                     fam_file.write(f"- family_{i}\n")
                     fam_file.write(f"starting_gene_tree = {gene}\n")
+        logging.info(f"Families file for {folder} written to {os.path.join(args.output_families, f'families_{folder}.txt')}.")

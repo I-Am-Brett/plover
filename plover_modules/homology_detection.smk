@@ -14,7 +14,7 @@ checkpoint mmseqs2_orthology_cluster:
         mmseqs2_dir = f'{output_directory}/2_shared_genes_detection/mmseqs2',
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 8, 8000),
-        runtime = "2d",
+        runtime = "5h",
     conda:
         f"{snakemake_envs}/mmseqs2-v14.7e284.yml"
     log:
@@ -92,7 +92,7 @@ rule plm_cluster_create_padded_db:
         padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
-        runtime = "2d",
+        runtime = "5h",
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_padded_db.log'
@@ -153,7 +153,7 @@ rule plm_cluster_conversion:
         output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv",
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
-        runtime = "2d",
+        runtime = "1d",
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_convertalis.log'
@@ -177,7 +177,7 @@ rule make_diamond_db:
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 100, 16000),
-        runtime = "2d",
+        runtime = "5h",
     log:
         f'{log_dir}/2_shared_genes_detection/diamond/make_db.log'
     shell:
@@ -200,7 +200,7 @@ rule diamond_search:
     threads: 4,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 100, 16000),
-        runtime = "2d",
+        runtime = "6h",
     log:
         f'{log_dir}/2_shared_genes_detection/diamond/search.log'
     shell:
@@ -225,7 +225,7 @@ rule reformat_clusters:
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 10, 4000),
-        runtime = "1d",
+        runtime = "2h",
     log:
         f'{log_dir}/2_shared_genes_detection/cluster_reformat.log'
     shell:

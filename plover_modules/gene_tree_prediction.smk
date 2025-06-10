@@ -205,24 +205,9 @@ rule gene_trees_done:
     output:
         touch(f'{done_dir}/8_all_gene_trees_done.done')
 
-rule refine_gene_tree_folder:
-    input:
-        f'{done_dir}/8_all_gene_trees_done.done'
-    output:
-        touch(f'{done_dir}/9_all_gene_trees_refined.done')
-    resources:
-        mem_mb = 20000,
-    threads: 1,
-    shell:
-        """
-        mkdir -p {output_directory}/9_gene_trees_clean
-        tar --exclude='*.contree' -czvf {output_directory}/9_gene_trees_clean/support.tar.gz -C {output_directory} 8_gene_trees
-        find {output_directory}/8_gene_trees -type f -not -name '*.contree' -delete
-        """
-
 rule validate_gene_trees:
     input:
-        f'{done_dir}/9_all_gene_trees_refined.done'
+        f'{done_dir}/8_all_gene_trees_done.done'
     output:
         touch(f'{done_dir}/9_all_gene_trees_made_binary.done')
     resources:
@@ -230,8 +215,10 @@ rule validate_gene_trees:
         runtime = "1d"
     conda:
         f"{snakemake_envs}/ape_R.yml"
+    log:
+        f'{log_dir}/9_gene_trees_validation.log'
     shell:
-        'Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees'
+        'Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees >> {log}'
 
 rule compress_gene_trees:
     input:
@@ -248,8 +235,10 @@ rule compress_gene_trees:
         output_trees = f"{output_directory}/9_gene_trees_clean/contrees.txt",
         output_order = f"{output_directory}/9_gene_trees_clean/contree_ids.txt",
         output_gene_locations = f"{output_directory}/9_gene_trees_clean/contree_locations.txt",
+        output_gene_tree_folder = f"{output_directory}/9_gene_trees_clean"
     shell:
         """
+        mkdir -p {params.output_gene_tree_folder}
         find {params.gene_tree_folder} -name '*.contree' | sort > {params.output_gene_locations}
         while read path; do
             echo $(basename $path) >> {params.output_order}

@@ -22,7 +22,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--output-csv', help='output file', required=True)
     parent_parser.add_argument('--output-clusters', help='output directory', required=True)
     parent_parser.add_argument('--e-threshold', help='E-value threshold', default=1e-7, type=float)
-    parent_parser.add_argument('--bits-threshold', help='Bitscore threshold', default=500, type=float)
+    parent_parser.add_argument('--bits-threshold', help='Bitscore threshold', default=800, type=float)
     parent_parser.add_argument('--trace-rep', help='Trace and explain clustering path of this MMseqs2 rep (also a gene name)', required=False)
     parent_parser.add_argument('--trace-connection', nargs=2, help='Trace how these two reps were connected')
     args = parent_parser.parse_args()
@@ -112,23 +112,29 @@ if __name__ == '__main__':
             blast_adj[a].add(b)
             blast_adj[b].add(a)
 
-        logging.info("Refining superclusters via BFS")
+        logging.info("Refining superclusters via COMPLETE linkage")
         for reps in tqdm(super_clusters, desc="Refining"):
-            reps = set(reps)
+            reps = list(reps)
+            n = len(reps)
             seen = set()
-            for rep in reps:
-                if rep in seen:
+
+            for i in range(n):
+                a = reps[i]
+                if a in seen:
                     continue
-                queue = [rep]
-                component = set()
-                while queue:
-                    current = queue.pop()
-                    if current in seen or current not in reps:
+                component = {a}
+                for j in range(n):
+                    if i == j:
                         continue
-                    seen.add(current)
-                    component.add(current)
-                    neighbors = blast_adj.get(current, set()) & reps
-                    queue.extend(neighbors - seen)
+                    b = reps[j]
+                    if b in seen:
+                        continue
+                    # Check if every member in component connects to b
+                    if all(b in blast_adj.get(x, set()) for x in component):
+                        # Check if b connects back to all in component (undirected safety)
+                        if all(x in blast_adj.get(b, set()) for x in component):
+                            component.add(b)
+                seen.update(component)
                 refined_super_clusters.append(component)
     else:
         logging.info("No BLAST file provided — skipping refinement")
@@ -151,9 +157,23 @@ if __name__ == '__main__':
         source, target = args.trace_connection
         logging.info(f"Tracing connection path from {source} to {target}")
 
-        if source not in blast_adj or target not in blast_adj:
-            logging.warning("One or both reps not in BLAST adjacency graph.")
+        # Find which cluster source and target belong to
+        cluster_map = {}
+        for cluster in refined_super_clusters:
+            for rep in cluster:
+                cluster_map[rep] = cluster
+
+        if source not in cluster_map or target not in cluster_map:
+            logging.warning("One or both reps are not in any final cluster.")
+        elif cluster_map[source] != cluster_map[target]:
+            logging.warning("Source and target are not in the same cluster.")
         else:
+            # Restrict to only edges between members of the same cluster
+            valid_nodes = cluster_map[source]
+            subgraph_adj = defaultdict(set)
+            for node in valid_nodes:
+                subgraph_adj[node] = blast_adj[node] & valid_nodes
+
             prev = {source: None}
             queue = deque([source])
             found = False
@@ -163,26 +183,32 @@ if __name__ == '__main__':
                 if current == target:
                     found = True
                     break
-                for neighbor in blast_adj[current]:
+                for neighbor in subgraph_adj[current]:
                     if neighbor not in prev:
                         prev[neighbor] = current
                         queue.append(neighbor)
 
-            if not found:
-                logging.warning(f"No path found between {source} and {target}.")
-            else:
-                path = []
-                node = target
-                while node is not None:
-                    path.append(node)
-                    node = prev[node]
-                path.reverse()
+            trace_path_file = f"{args.output_clusters}.trace_path_{source}_to_{target}.txt"
+            with open(trace_path_file, 'w') as f:
+                if not found:
+                    logging.warning(f"No path found between {source} and {target}.")
+                    f.write(f"No path found between {source} and {target}.\n")
+                else:
+                    path = []
+                    node = target
+                    while node is not None:
+                        path.append(node)
+                        node = prev[node]
+                    path.reverse()
 
-                with open(f"{args.output_clusters}.trace_path_{source}_to_{target}.txt", 'w') as f:
                     f.write(f"Path from {source} to {target}:\n")
                     f.write(" → ".join(path) + "\n\n")
                     for i in range(len(path) - 1):
                         a, b = path[i], path[i+1]
-                        row = blast_df[((blast_df["query"] == a) & (blast_df["target"] == b)) |
-                                       ((blast_df["query"] == b) & (blast_df["target"] == a))].iloc[0]
-                        f.write(f"{a} merged with {b} (bitscore={row['bitscore']}, evalue={row['evalue']}, pident={row['pident']})\n")
+                        match = blast_df[((blast_df["query"] == a) & (blast_df["target"] == b)) |
+                                        ((blast_df["query"] == b) & (blast_df["target"] == a))]
+                        if match.empty:
+                            f.write(f"{a} merged with {b} (no BLAST record found)\n")
+                        else:
+                            row = match.iloc[0]
+                            f.write(f"{a} merged with {b} (bitscore={row['bitscore']}, evalue={row['evalue']}, pident={row['pident']})\n")
