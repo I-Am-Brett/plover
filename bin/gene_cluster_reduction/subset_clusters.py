@@ -305,6 +305,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
     parent_parser.add_argument('--multi-copy', help='if true, will not remove multi-copy genes from the matrix', required=True, choices=["True", "False"])
+    parent_parser.add_argument('--hosts', help='hosts file', required=False)
     args = parent_parser.parse_args()
 
     setup_logging()
@@ -319,6 +320,24 @@ if __name__ == '__main__':
     
     # Make the initial matrix
     og_matrix, species, genes = make_initial_matrix(cluster_file, fasta_files, args.multi_copy)
+
+    # If there is a hosts file, read it and get the basename (without extension) of each host' file (newline)
+    if args.hosts and os.path.exists(args.hosts):
+        hosts = []
+        with open(args.hosts, 'r') as f:
+            hosts = [os.path.basename(line.strip()).split('.')[0] for line in f if line.strip()]
+        # For each host, check if it in the species list. If it IS, then add it to a "valid_hosts" list
+        valid_hosts = [host for host in hosts if host in species]
+        # Identify any genes in the matrix where the ONLY species with that gene are in the valid_hosts list
+        if valid_hosts:
+            logging.info(f"Identified {len(valid_hosts)} valid hosts from the hosts file")
+            valid_host_genes = [i for i, gene in enumerate(genes) if all(species[j] in valid_hosts for j in np.where(og_matrix[i])[0])]
+            
+            # Delete ALL genes that ARE in the valid_host_genes list from the matrix and the genes list
+            for gene_index in sorted(valid_host_genes, reverse=True):
+                del og_matrix[gene_index]
+                del genes[gene_index]
+
 
     logging.info(f"Starting set cover problem with {args.min_covers} minimum covers")
     genes_to_use_final = get_genes(og_matrix, species, args.min_covers, genes)

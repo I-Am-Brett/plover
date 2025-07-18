@@ -135,6 +135,7 @@ rule rename_and_concatenate_proteomes:
         done=touch(f'{done_dir}/1_proteomes.fasta.done'),
     params:
         proteome_path = f'{output_directory}/0_gene_prediction/proteomes',
+        hosts = f'{output_directory}/hosts.txt',
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_crawler(wildcards, input, f"{output_directory}/0_gene_prediction/proteomes", ".faa", 50, 4000),
         runtime = "5h",
@@ -144,5 +145,5 @@ rule rename_and_concatenate_proteomes:
         f"{snakemake_envs}/general.yml" 
     shell:
         """
-        {rename_proteomes} --proteome-files {params.proteome_path} > {output.fasta} 2> {log}
+        {rename_proteomes} --proteome-files {params.proteome_path} --hosts {params.hosts} > {output.fasta} 2> {log}
         """

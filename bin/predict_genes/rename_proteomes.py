@@ -49,6 +49,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--debug', help='output debug information', action="store_true")
     parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
     parent_parser.add_argument('--proteome-files', help='proteome files directory', required=True)
+    parent_parser.add_argument('--hosts', help='hosts file', required=False)
     args = parent_parser.parse_args()
 
     # Setup logging
@@ -67,8 +68,18 @@ if __name__ == '__main__':
     proteome_paths = []
     for root, dirs, files in os.walk(args.proteome_files):
         for file in files:
-            if file.endswith('.faa') or file.endswith('.fasta'):
+            if file.endswith('.faa') or file.endswith('.fasta') or file.endswith('_aa.fa'):
                 proteome_paths.append(os.path.join(root, file))
+
+    # If there is a hosts file, read it and save every proteome file path (every new line) to the end of the proteome_paths list
+    if args.hosts and os.path.exists(args.hosts):
+        with open(args.hosts, 'r') as f:
+            for line in f:
+                proteome = line.strip()
+                if proteome and os.path.exists(proteome):
+                    proteome_paths.append(proteome)
+                else:
+                    logging.warning(f"Host file entry {proteome} does not exist or is empty.")
 
     for proteome in proteome_paths:
         gene_id = 0

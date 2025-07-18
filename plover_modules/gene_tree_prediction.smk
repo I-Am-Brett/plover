@@ -104,15 +104,19 @@ rule trim_gene_family_alignments:
         fi
 
         # Run BMGE iteratively. Starting with -h score of 0.4, 0.6, 0.8, then 1. After each iteration, check if the output file has fewer headers (>) than the input file. If so, continue to retry. If it has the same headers, break the loop. If we go through all the values and still have fewer headers, just copy the input file to the output file.
-        for h in 0.4 0.6 0.8 1; do
-            echo "Running BMGE with -h $h"
-            bmge -i $famsa_input_file -of $output_file -h $h -t AA -m BLOSUM30
-            if [[ $(grep -c "^>" $output_file) -eq $(grep -c "^>" $famsa_input_file) ]]; then
-                break
-            fi
-            if [[ $h == 1 ]]; then
-                cp $famsa_input_file $output_file
-            fi
+        for h in 0.4 0.6 0.8 0.99 1; do
+            for g in 0.2 0.4 0.6 0.8 0.99 1; do
+                echo "Running BMGE with -h $h and -g $g"
+                bmge -i $famsa_input_file -of $output_file -h $h -g $g -t AA -m BLOSUM60
+                if [[ $(grep -c "^>" $output_file) -eq $(grep -c "^>" $famsa_input_file) ]]; then
+                    break 2
+                fi
+                if [[ $h == 1 ]]; then
+                    if [[ $g == 1 ]]; then
+                        cp $famsa_input_file $output_file
+                    fi
+                fi
+            done
         done
         '
         """
@@ -127,7 +131,7 @@ rule predict_gene_trees:
         f"{snakemake_envs}/gene_trees.yml"
     threads: lambda wildcards, input: get_threads_chunk(wildcards, input, 0.5, 1, "gene_cluster_reduction_chunk"),
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 4000, 4000, "gene_cluster_reduction_chunk"),
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 54000, 4000, "gene_cluster_reduction_chunk"),
     benchmark:
         f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
@@ -190,9 +194,9 @@ rule predict_gene_trees:
             unique_count=$(python {count_unique_sequences_py} "$bmge_input_file")
             echo "Unique sequences: $unique_count"
             if [[ "$unique_count" -le 4 ]]; then
-                iqtree -st AA -s "$bmge_input_file" -keep-ident -nt AUTO -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix" -safe
+                iqtree -st AA -s "$bmge_input_file" -keep-ident -nt AUTO -m LG+G -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix" -safe -wbt
             else
-                iqtree -st AA -s "$bmge_input_file" -nt AUTO -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix" -safe
+                iqtree -st AA -s "$bmge_input_file" -nt AUTO -bb 1000 -nm 500 -alrt 1000 -pre "$output_prefix" -safe -wbt
             fi
         fi
         '

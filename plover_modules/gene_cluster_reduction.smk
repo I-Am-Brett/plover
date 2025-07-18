@@ -20,9 +20,10 @@ rule reduce_cluster_count_choosing:
     params:
         cluster_file = f'{output_directory}/3_final_homolog_clusters.tsv',
         min_genes = min_genes,
+        #hosts = {hosts_argument},
     shell:
         """
-        pypy {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} 2> {log}
+        pypy {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} {hosts_argument} 2> {log}
         """
 
 rule explode_chosen_genes:

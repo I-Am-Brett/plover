@@ -23,6 +23,16 @@ else:
         for item in nucleotides:
             f.write("%s\n" % item)
 
+# hosts
+if os.path.exists(os.path.join(output_directory, 'hosts.txt')):
+    with open(os.path.join(output_directory, 'hosts.txt'), 'r') as f:
+        hosts = [line.strip() for line in f]
+else:
+    hosts = config.get('hosts', '')
+    with open(os.path.join(output_directory, 'hosts.txt'), 'w') as f:
+        for item in hosts:
+            f.write("%s\n" % item)
+
 # min_genes
 min_genes = config['min_genes']
 if isinstance(min_genes, int):
@@ -108,6 +118,12 @@ else:
     )
     outgroup_cmd = ""
 
+# Rogue sampling
+rogue_sampling = config.get('rogue_sampling', False)  # Default: False
+if not isinstance(rogue_sampling, bool):
+    raise ValueError("rogue_sampling must be true or false")
+    exit(1)
+
 if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt')):
     # Read it and see if it matches the current config.
     with open(os.path.join(output_directory, 'plover_metadata', 'config.txt'), 'r') as f:
@@ -174,6 +190,13 @@ else:
         f.write(f"multi_copy_genes: {multi_copy_genes}\n")
         f.write(f"organism_group: {organism_group}\n")
         f.write(f"outgroup: {outgroup}\n")
+        f.write(f"rogue_sampling: {rogue_sampling}\n")
+        f.write(f"hosts: {os.path.join(output_directory, 'hosts.txt')}\n")
+
+if len(hosts) == 0:
+    hosts_argument = ""
+else:
+    hosts_argument = f"--hosts {os.path.join(output_directory, 'hosts.txt')}"
 
  # Print the config variables
 print("\n─────────────────")
@@ -189,7 +212,8 @@ print(f"multi_copy_genes     : {multi_copy_genes}")
 print(f"nucleotides          : {len(nucleotides)} nucleotides provided")
 print(f"organism_group       : {organism_group}")
 print(f"outgroup             : {outgroup}")
-print(f"output_directory     : {output_directory}\n") 
+print(f"output_directory     : {output_directory}") 
+print(f"rogue_sampling       : {rogue_sampling}\n")
 
 
 ############################################
