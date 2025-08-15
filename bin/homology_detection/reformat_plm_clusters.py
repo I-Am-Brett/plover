@@ -53,21 +53,49 @@ def readfq(fp): # this is a generator function
                 yield name, seq, None # yield a fasta record instead
                 break
 
+def parse_hosts(hosts_file):
+    """Read hosts.txt lines like /path/to/{host}.faa and return a set of host species names."""
+    hosts = set()
+    with open(hosts_file) as f:
+        for line in f:
+            s = line.strip()
+            if not s:
+                continue
+            base = os.path.basename(s)           # {host}.faa
+            name, ext = os.path.splitext(base)   # {host}, .faa
+            if name:
+                hosts.add(name)
+    return hosts
+
+def gene_to_species(gene_id):
+    """Extract species from {species}_{gene}. If no underscore, return full id."""
+    if "_" in gene_id:
+        return gene_id.split("_", 1)[0]
+    return gene_id
+
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
     parent_parser.add_argument('--input', help='plm clusters output', required=False)
     parent_parser.add_argument('--species', help='species list file', required=False)
     parent_parser.add_argument('--starting-clusters', help='mmseqs2 cluster file', required=True)
     parent_parser.add_argument('--output-csv', help='output file', required=True)
-    parent_parser.add_argument('--output-dir', help='output directory', required=True)
+    parent_parser.add_argument('--output-dir', help='output directory', required=False)
     parent_parser.add_argument('--output-clusters', help='output clusters file', required=False)
     parent_parser.add_argument('--analysis-type', type=str, required=True, help='What type of analysis to perform')
     parent_parser.add_argument('--proteome', type=str, help='Full proteome fasta file', required=False)
+    parent.parser.add_argument('--hosts', type=str, help='Hosts file', required=False)
     args = parent_parser.parse_args()
 
     logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
 
     if args.analysis_type == 'evaluate_plm':
+
+        # read hosts (may be None)
+        hosts_set = set()
+        if args.hosts:
+            hosts_set = parse_hosts(args.hosts)
+            logging.info(f"Loaded {len(hosts_set)} hosts")
+
         logging.info("Reading PLM cluster links")
         df = pl.read_csv(args.input, separator="\t", has_header=False)
         df = df.rename({"column_1": "query", "column_2": "target", "column_11": "evalue", "column_12": "bitscore"})
@@ -79,7 +107,7 @@ if __name__ == '__main__':
         df = df.filter(
             (pl.col("query") != pl.col("target")) &
             (pl.col("evalue") < 1e-4) &
-            (pl.col("bitscore") > 400)
+            (pl.col("bitscore") > 200)
         )
         df.write_csv(args.output_csv)
 
@@ -123,25 +151,42 @@ if __name__ == '__main__':
 
         logging.info(f"Total superclusters: {len(super_clusters)}")
 
-        merged_superclusters = [sc for sc in super_clusters if len(sc) > 1]
+        #merged_superclusters = [sc for sc in super_clusters if len(sc) > 1]
 
-        name_to_seq = {}
-        with open(args.proteome) as f:
-            for name, seq, qual in readfq(f):
-                name_to_seq[name] = seq
+        # === host-only filter step ===
+        # keep only superclusters that include at least one non-host species across all their genes
+        kept_superclusters = []
+        dropped = 0
+        for sc in super_clusters:
+            # collect species present in this supercluster via underlying gene IDs
+            species_in_sc = set()
+            for mmseqs_id in sc:
+                for gene_id in starting_clusters.get(mmseqs_id, []):
+                    species_in_sc.add(gene_to_species(gene_id))
+
+            # if every species is a host, drop; else keep
+            if hosts_set and species_in_sc.issubset(hosts_set):
+                dropped += 1
+            else:
+                kept_superclusters.append(sc)
+
+        # name_to_seq = {}
+        # with open(args.proteome) as f:
+        #     for name, seq, qual in readfq(f):
+        #         name_to_seq[name] = seq
 
         os.makedirs(os.path.join(args.output_dir), exist_ok=True)
         with open(os.path.join(args.output_dir, 'supercluster_map.csv'), 'w') as out_csv:
-            for idx, supercluster in enumerate(tqdm(merged_superclusters, desc="Writing superclusters")):
-                hmm_dir = os.path.join(args.output_dir, f"{idx}/unaligned")
-                os.makedirs(hmm_dir, exist_ok=True)
+            for idx, supercluster in enumerate(tqdm(kept_superclusters, desc="Writing superclusters")):
+                #hmm_dir = os.path.join(args.output_dir, f"{idx}/unaligned")
+                #os.makedirs(hmm_dir, exist_ok=True)
                 for mmseqs2_id in supercluster:
-                    genes = starting_clusters.get(mmseqs2_id, [])
-                    out_fasta = os.path.join(hmm_dir, f"{mmseqs2_id}.faa")
-                    with open(out_fasta, 'w') as out_f:
-                        for gene in genes:
-                            if gene in name_to_seq:
-                                out_f.write(f">{gene}\n{name_to_seq[gene]}\n")
+                    # genes = starting_clusters.get(mmseqs2_id, [])
+                    # out_fasta = os.path.join(hmm_dir, f"{mmseqs2_id}.faa")
+                    # with open(out_fasta, 'w') as out_f:
+                    #     for gene in genes:
+                    #         if gene in name_to_seq:
+                    #             out_f.write(f">{gene}\n{name_to_seq[gene]}\n")
                     out_csv.write(f"{idx},{mmseqs2_id}\n")
 
     elif args.analysis_type == 'evaluate_hmms':
@@ -171,7 +216,7 @@ if __name__ == '__main__':
         logging.info("Refining merged superclusters via HMM")
         all_lines = []
         for sid, mmseqs2_ids in tqdm(supercluster_map.items(), desc="HMM refinement"):
-            hmm_txt = os.path.join(args.output_dir, f"{sid}/hmmsearch.txt")
+            hmm_txt = os.path.join(args.output_dir, f"hmms/{sid}/hmmsearch.txt")
             if not os.path.exists(hmm_txt):
                 logging.warning(f"Missing {hmm_txt}, skipping")
                 continue
@@ -200,8 +245,8 @@ if __name__ == '__main__':
         all_ids = set(df_hmm['target']).union(set(df_hmm['query']))
 
         # Filter the dataframe by score and E-value
-        df_hmm = df_hmm[df_hmm['seq_score'] > 50]
-        df_hmm = df_hmm[df_hmm['seq_E'] < 1e-7]
+        df_hmm = df_hmm[df_hmm['seq_score'] > 10]
+        df_hmm = df_hmm[df_hmm['seq_E'] < 1e-4]
 
         # Remove any rows where the target and query are the same
         df_hmm = df_hmm[df_hmm['target'] != df_hmm['query']]

@@ -10,10 +10,15 @@ checkpoint prepare_taxa_sampling_large_tree:
         gene_names = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/gene_names.txt',
     conda: 
         "pypy"
+    log:
+        f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/prepare_taxa_sampling.log',
+    resources:
+        runtime = "1d",
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
     shell:
         """
         mkdir -p {output.output_directory}
-        pypy {taxa_sampling_py} --input {input} --output {output.output_directory} --perform-sampling True --genes {params.genes} --species-tree-type {params.species_tree_type} --gene-names {params.gene_names}
+        pypy {taxa_sampling_py} --input {input} --output {output.output_directory} --perform-sampling True --genes {params.genes} --species-tree-type {params.species_tree_type} --gene-names {params.gene_names} &> {log}
         """
 
 def detect_taxa_sampling_large_tree(wildcards):
@@ -62,7 +67,7 @@ rule prepare_gene_trees_backbone:
         "pypy"
     resources:
         runtime = "1d",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 4, 4000), 
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000), 
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/prepare_backbone_tree_genes.log',
     shell:
@@ -80,21 +85,40 @@ rule run_speciesrax_backbone:
     conda:
         "generax-v2.0.4"
     resources:
-        runtime = "1d",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 8, 16000),
+        runtime = "2d",
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 80, 16000),
     params:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/backbone'),
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/families/families_backbone.txt',
-    threads: 10
+    threads: 32
     shell:
         """
         mkdir -p {params.speciesrax_folder}
         mpiexec -np {threads} generax --families {params.family_file} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prefix {params.speciesrax_folder}
         """
 
-rule identify_subclades:
+rule speciesrax_backbone_root:
     input:
         f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/backbone.done'
+    output:
+        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/backbone.done'),
+    conda:
+        "Plover"
+    log:
+        f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/backbone.log',
+    params:
+        root_output_dir = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/backbone',
+        root_species_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/backbone/species_trees/inferred_species_tree.newick',
+        family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/families/families_backbone.txt',
+    shell:
+        """
+        mkdir -p {params.root_output_dir}
+        snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime
+        """
+
+rule identify_subclades:
+    input:
+        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/backbone.done'
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/identify_subclades.done'),
     conda:
@@ -103,10 +127,10 @@ rule identify_subclades:
         runtime = "2h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
     params:
-        maximum_sp = 1500,
+        maximum_sp = 350,
         sister_species = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/sister_species/sister_species_clusters.csv',
         reps = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/sister_species/sister_species_representatives.csv',
-        speciesrax_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/backbone/species_trees/inferred_species_tree.newick',
+        speciesrax_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/backbone/rooted.tree',
         output_clades = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/sister_species/tree_subclades.csv',
         output_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/backbone.tree',
         gene_trees = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/all_gene_trees.txt',
@@ -137,7 +161,7 @@ checkpoint prepare_subclade_gene_trees:
         "pypy"
     resources:
         runtime = "1d",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000),
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/prepare_subclade_gene_trees.log',
     shell:
@@ -148,20 +172,20 @@ checkpoint prepare_subclade_gene_trees:
 
 def detect_subclade_family_files(wildcards):
     checkpoint_output = checkpoints.prepare_subclade_gene_trees.get(**wildcards).output[0]
-    family_files = expand(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/{family_file}.done', family_file = glob_wildcards(os.path.join(checkpoint_output, "families_{family_file}.txt")).family_file, disjoint_set = wildcards.disjoint_set, iteration = wildcards.iteration)
+    family_files = expand(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/subclades_{family_file}.done', family_file = glob_wildcards(os.path.join(checkpoint_output, "families_{family_file}.txt")).family_file, disjoint_set = wildcards.disjoint_set, iteration = wildcards.iteration)
     return [family_file for family_file in family_files]
 
 rule speciesrax_subclades:
     input:
         f"{output_directory}/10_species_tree_generation/"+"{disjoint_set}/taxa_sampling/{iteration}/families/subclades/families_{family_file}.txt",
     output:
-        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/{family_file}.done'),
+        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/subclades_{family_file}.done'),
     conda:
         "generax-v2.0.4"
     resources:
         runtime = "2d",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 25, 4000),
-    threads: 20
+    threads: 4
     params:
         output_speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/{family_file}'),
     shell:
@@ -169,10 +193,29 @@ rule speciesrax_subclades:
         mpiexec -np {threads} generax --families {input} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --prefix {params.output_speciesrax_folder}
         """
 
+rule speciesrax_subclades_root:
+    input:
+        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/subclades_{family_file}.done'
+    output:
+        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/subclades_{family_file}.done'),
+    conda:
+        "Plover"
+    log:
+        f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/{family_file}.log',
+    params:
+        root_output_dir = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/{family_file}',
+        root_species_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/{family_file}/species_trees/inferred_species_tree.newick',
+        family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/families/subclades/families_{family_file}.txt',
+    shell:
+        """
+        mkdir -p {params.root_output_dir}
+        snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime --unlock
+        snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime &> {log}
+        """
+
 rule speciesrax_subclades_done:
     input:
         detect_subclade_family_files,
-        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/prepare_subclade_gene_trees.done'
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/all_speciesrax.done')
 
@@ -188,7 +231,7 @@ rule combine_subclades:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
     params:
         output_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/final_species_tree.nwk',
-        species_tree_folder = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/',
+        species_tree_folder = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/',
         tree_backbone = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/backbone.tree',
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/combine_subclades.log',

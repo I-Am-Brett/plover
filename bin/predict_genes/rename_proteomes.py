@@ -50,6 +50,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--quiet', help='only output errors', action="store_true")
     parent_parser.add_argument('--proteome-files', help='proteome files directory', required=True)
     parent_parser.add_argument('--hosts', help='hosts file', required=False)
+    parent_parser.add_argument('--markers', help='markers file', required=False, default=None)
     args = parent_parser.parse_args()
 
     # Setup logging
@@ -80,6 +81,14 @@ if __name__ == '__main__':
                     proteome_paths.append(proteome)
                 else:
                     logging.warning(f"Host file entry {proteome} does not exist or is empty.")
+    
+    if args.markers and os.path.exists(args.markers):
+        with open(args.markers, 'r') as f:
+            proteome = f.readline().strip()
+            if proteome and os.path.exists(proteome):
+                proteome_paths.append(proteome)
+            else:
+                logging.warning(f"Markers file entry {proteome} does not exist or is empty.")
 
     for proteome in proteome_paths:
         gene_id = 0

@@ -76,10 +76,12 @@ rule only_speciesrax_run_speciesrax:
     params:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/{iteration}/speciesrax'),
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/{iteration}/speciesrax_families.txt',
+        gpus = 1 if use_gpus else 0,
     resources:
-        runtime = "1d",
+        runtime = "2d",
         mem_mb = 500000,
-    threads: 15
+        gpus = 1 if use_gpus else 0,
+    threads: 12
     shell:
         """
         mpiexec -np {threads} generax --families {params.family_file} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --si-quartet-support --prefix {params.speciesrax_folder} --si-estimate-bl	
@@ -108,5 +110,5 @@ rule speciesrax_only_rooting:
     shell:
         """
         mkdir -p {params.root_output_dir}
-        snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime
+        snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime --nolock
         """

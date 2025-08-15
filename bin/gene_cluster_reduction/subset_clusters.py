@@ -62,6 +62,15 @@ def make_initial_matrix(gene_dataframe, fasta_files, multi_copy):
         for gene in multi_copy_genes:
             del gene_dict[gene]
         logging.info(f"Removed {len(multi_copy_genes)} multi-copy genes from the matrix")
+    
+    # In the gene_dict, delete any genes that have 6 * total number of species, genes. (I.e.: if there are 100 species, delete any gene family that has 600 or more genes)
+    total_species = len(species_set)
+    to_remove = []
+    for gene_family, count in gene_count.items():
+        if count >= (6 * total_species):
+            to_remove.append(gene_family)
+    for gene_family in to_remove:
+        del gene_dict[gene_family]
 
     # Delete any gene families with 3 or fewer genes
     to_remove = []
@@ -306,6 +315,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
     parent_parser.add_argument('--multi-copy', help='if true, will not remove multi-copy genes from the matrix', required=True, choices=["True", "False"])
     parent_parser.add_argument('--hosts', help='hosts file', required=False)
+    parent_parser.add_argument('--markers', help='markers file', required=False)
     args = parent_parser.parse_args()
 
     setup_logging()
@@ -334,10 +344,30 @@ if __name__ == '__main__':
             valid_host_genes = [i for i, gene in enumerate(genes) if all(species[j] in valid_hosts for j in np.where(og_matrix[i])[0])]
             
             # Delete ALL genes that ARE in the valid_host_genes list from the matrix and the genes list
+            og_matrix = np.delete(og_matrix, valid_host_genes, axis=0)
             for gene_index in sorted(valid_host_genes, reverse=True):
-                del og_matrix[gene_index]
                 del genes[gene_index]
+    
+        # If there is a markers file, read it and get the basename (without extension) of each host' file (newline)
+    if args.markers and os.path.exists(args.markers):
+        markers = []
+        with open(args.markers, 'r') as f:
+            markers = [os.path.basename(line.strip()).split('.')[0] for line in f if line.strip()]
 
+        # Filter for marker species that are in the actual species list
+        valid_markers = [marker for marker in markers if marker in species]
+
+        if valid_markers:
+            logging.info(f"Removing marker species: {valid_markers}")
+
+            # Get the indices of marker species in the species list
+            marker_indices = [i for i, s in enumerate(species) if s in valid_markers]
+
+            # Drop those columns from the matrix
+            og_matrix = np.delete(og_matrix, marker_indices, axis=1)
+
+            # Drop those species from the species list
+            species = [s for i, s in enumerate(species) if i not in marker_indices]
 
     logging.info(f"Starting set cover problem with {args.min_covers} minimum covers")
     genes_to_use_final = get_genes(og_matrix, species, args.min_covers, genes)

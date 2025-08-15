@@ -33,6 +33,16 @@ else:
         for item in hosts:
             f.write("%s\n" % item)
 
+# markers
+if os.path.exists(os.path.join(output_directory, 'markers.txt')):
+    with open(os.path.join(output_directory, 'markers.txt'), 'r') as f:
+        markers = [line.strip() for line in f]
+else:
+    markers = config.get('markers', '')
+    with open(os.path.join(output_directory, 'markers.txt'), 'w') as f:
+        for item in markers:
+            f.write("%s\n" % item)
+
 # min_genes
 min_genes = config['min_genes']
 if isinstance(min_genes, int):
@@ -192,11 +202,17 @@ else:
         f.write(f"outgroup: {outgroup}\n")
         f.write(f"rogue_sampling: {rogue_sampling}\n")
         f.write(f"hosts: {os.path.join(output_directory, 'hosts.txt')}\n")
+        f.write(f"markers: {os.path.join(output_directory, 'markers.txt')}\n")
 
 if len(hosts) == 0:
     hosts_argument = ""
 else:
     hosts_argument = f"--hosts {os.path.join(output_directory, 'hosts.txt')}"
+
+if len(markers) == 0:
+    markers_argument = ""
+else:
+    markers_argument = f"--markers {os.path.join(output_directory, 'markers.txt')}"
 
  # Print the config variables
 print("\n─────────────────")

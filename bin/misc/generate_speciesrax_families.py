@@ -31,6 +31,7 @@ import argparse
 import logging
 import sys
 import os
+from glob import glob
 
 sys.path = [os.path.join(os.path.dirname(os.path.realpath(__file__)),'..')] + sys.path
 
@@ -87,11 +88,13 @@ if __name__ == '__main__':
     # Record the mapping file path and the gene tree path in stdout
     print('[FAMILIES]')
     family_counter = 1
-    for filename in os.listdir(args.gene_trees_directory):
-        if filename.endswith(".contree"):
-            gene_tree_path = os.path.join(args.gene_trees_directory, filename)
-            print(f"- family_{family_counter}")
-            print(f"starting_gene_tree = {gene_tree_path}")
-            family_counter += 1
-
-    logging.info(f"Processed {family_counter-1} families")
+    # Need to get every contree file no matter how deep the directory structure is
+    contree_files = []
+    for root, dirs, files in os.walk(args.gene_trees_directory):
+        for filename in files:
+            if filename.endswith('.contree'):
+                contree_files.append(os.path.join(root, filename))
+    for filename in contree_files:
+        print(f"- family_{family_counter}")
+        print(f"starting_gene_tree = {filename}")
+        family_counter += 1

@@ -13,7 +13,7 @@ from scipy.cluster.hierarchy import linkage, fcluster
 from scipy.spatial.distance import squareform
 import networkx as nx
 from itertools import combinations
-from constraint_solver import solve_for_reps
+#from constraint_solver import solve_for_reps
 
 # Build the binary matrix
 def make_matrix(original_clusters, nucleotide_list):
@@ -52,6 +52,14 @@ def make_matrix(original_clusters, nucleotide_list):
     binary_matrix = np.zeros((len(gene_tree_names), len(all_species)), dtype=bool)
     for species, gene_indices in tqdm(species_to_gene_family_indices.items(), desc="Building binary matrix", total=len(all_species)):
         binary_matrix[gene_indices, species_to_idx[species]] = True
+    
+    # Identify any rows that are all False
+    empty_rows = np.all(binary_matrix == False, axis=1)
+
+    # Delete all empty rows, and the corresponding gene_tree_indices
+    empty_row_indices = np.where(empty_rows)[0]
+    gene_tree_indices = {name: idx for idx, name in enumerate(gene_tree_names) if idx not in empty_row_indices}
+    binary_matrix = binary_matrix[~empty_rows]
 
     return binary_matrix, nucleotides, gene_tree_indices
 
@@ -72,7 +80,7 @@ def analyse_clusters(jaccard_dist, species_names, output_csv_path, mymethod):
     logging.info("Performing hierarchical clustering")
     condensed = squareform(jaccard_dist)
     linkage_matrix = linkage(condensed, method=mymethod)
-    thresholds = np.linspace(0, 1, 1001)
+    thresholds = np.linspace(0, 1, 10001)
     stats = []
 
     for threshold in tqdm(thresholds, desc="Clustering at thresholds"):
@@ -148,6 +156,7 @@ logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message
 
 # Main workflow
 matrix, nucleotides, genes_list = make_matrix(args.original_clusters, args.genomes)
+
 gene_names = list(genes_list.keys())
 
 jaccard_dist = make_jaccard_distances(matrix)

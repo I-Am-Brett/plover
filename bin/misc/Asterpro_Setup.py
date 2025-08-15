@@ -11,25 +11,14 @@ import glob
 from tqdm import tqdm
 import argparse
 
-def extract_and_format_headers(input_folder1, output_file1):
-    # Define a regular expression pattern to match the headers
-    pattern = re.compile(r'^>([^_]+)_(.+)$')
-
+def extract_and_format_headers(filepath, output_file1):
     with open(output_file1, 'w') as outfile:
-        # Iterate over all files in the input folder
-        files_list = os.listdir(input_folder1)
-        for filename in tqdm(files_list, desc="Processing .aln files"):
-            if filename.endswith(".aln"):
-                filepath = os.path.join(input_folder1, filename)
-                
-                with open(filepath, 'r') as infile:
-                    for line in infile:
-                        if line.startswith(">"):
-                            match = pattern.match(line.strip())
-                            if match:
-                                species_name, gene_id = match.groups()
-                                formatted_header = f"{species_name}_{gene_id} {species_name}"
-                                outfile.write(formatted_header + '\n')
+        with open(filepath, 'r') as infile:
+            for line in tqdm(infile):
+                if line.startswith(">"):
+                    species_name, gene_id = line[1:].strip().split("_", 1)
+                    formatted_header = f"{species_name}_{gene_id} {species_name}"
+                    outfile.write(formatted_header + '\n')
 
 def merge_files(input_folder2, output_file2):
     with open(output_file2, 'w') as outfile:
@@ -52,13 +41,13 @@ if __name__ == "__main__":
 
     folder = args.folder
 
-    input_folder1 = os.path.join(folder, "6_alignments")
+    input_file1 = os.path.join(folder, "1_proteomes.fasta")
     output_file1 = os.path.join(folder, "AsterPro3/Map")
-    input_folder2 = os.path.join(folder, "8_gene_trees")
-    output_file2 = os.path.join(folder, "AsterPro3/Trees_Full.nwk")
+    #input_folder2 = os.path.join(folder, "8_gene_trees")
+    #output_file2 = os.path.join(folder, "AsterPro3/Trees_Full.nwk")
 
     outfolder = os.path.join(folder, "AsterPro3")
     os.makedirs(outfolder, exist_ok=True)
 
-    extract_and_format_headers(input_folder1, output_file1)
-    merge_files(input_folder2, output_file2)
+    extract_and_format_headers(input_file1, output_file1)
+    #merge_files(input_folder2, output_file2)

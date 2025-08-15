@@ -120,6 +120,7 @@ def get_mrcas(tree, clusters_to_check, sister_species_dict):
 
     # Get the leaf names
     leaf_names = [leaf.name for leaf in tree.get_leaves()]
+    ##print(leaf_names)
     
     # Get a list of all clade names
     clade_names = []
@@ -131,6 +132,7 @@ def get_mrcas(tree, clusters_to_check, sister_species_dict):
     mrca_dict = defaultdict(list)
     for cluster in tqdm(clusters_to_check.keys(), desc="Finding MRCAs"):
         cluster_species = sister_species_dict[cluster]
+        #print(sister_species_dict) #### 59: ['MT774393', 'MZ130487', 'MZ130489', 'MZ130490'],
         cluster_leaves = [leaf for leaf in leaf_names if leaf in cluster_species]
         logging.info(f"Cluster {cluster} ... {cluster_leaves}")
         if len(cluster_leaves) == 1:
@@ -286,14 +288,24 @@ def get_clade_counts(clade_names, clade_descendants, leaf_names, sister_species_
     Creates a dictionary of clade counts, where keys are clade names and values are counts of species in each clade.
     """
     clade_species_counts = defaultdict(int)
+    #fake_leaf_names = [leaf.strip("'") for leaf in leaf_names]  # Remove quotes from leaf names
     for clade in tqdm(clade_names, desc="Counting species in clades"):
-        descendant_sp = set()
+        descendant_clusters = set()
         for descendant in clade_descendants[clade]:
             if descendant in leaf_names:
                 # Need to go from the species name to the cluster name
                 descendant_cluster = find_cluster_from_species(descendant, sister_species_dict)
-                descendant_sp.update(str(descendant_cluster))
-        clade_species_counts[clade] = len(descendant_sp)
+                #print(descendant_cluster)
+                descendant_clusters.add(descendant_cluster)
+        #print(descendant_clusters)
+        descendant_species = []
+        for descendant_cluster in descendant_clusters:
+            descendant_species.extend(sister_species_dict[descendant_cluster])
+        #print(descendant_species)
+        #print(clade)
+        #exit(1)
+        print(descendant_species)
+        clade_species_counts[clade] = len(descendant_species)
 
     return clade_species_counts
 
@@ -368,15 +380,21 @@ if __name__ == '__main__':
 
     # Remove clades that are descendants of other MRCAs
     clade_names, clade_descendants = remove_nested_clades(clade_names, clade_descendants, mrca_dict, mrca_descendants)
+    #print(clade_descendants)
 
     # Create a dictionary of all clade counts
+    #print(sister_species_dict)
     clade_species_counts = get_clade_counts(clade_names, clade_descendants, leaf_names, sister_species_dict)
+    print(clade_species_counts)
+    #print(clade_species_counts)
 
     # Delete clades that have more than the maximum number of species (args.maximum)
     clade_names = delete_clades_over_maximum(clade_names, clade_descendants, clade_species_counts, args.maximum)
+    #print(clade_names)
 
     # Create a dictionary of clades and their descendants
     chosen_clades = get_final_subclades(clade_names, clade_descendants, sister_species_dict)
+    #print(chosen_clades)
 
     # Export the clades to a CSV file
     with open(args.output_clades, 'w') as f:

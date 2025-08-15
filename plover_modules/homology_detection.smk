@@ -1,4 +1,5 @@
 reformat_clusters = f'{snakemake_dir}/homology_detection/reformat_plm_clusters.py'
+extract_mmseqs2_cluster = f'{snakemake_dir}/homology_detection/extract_mmseqs2_cluster.py'
 
 checkpoint mmseqs2_orthology_cluster:
     input:
@@ -15,6 +16,7 @@ checkpoint mmseqs2_orthology_cluster:
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 20, 8000),
         runtime = "48h",
+        gpus = 1 if use_gpus else 0,
     conda:
         f"{snakemake_envs}/mmseqs2-v14.7e284.yml"
     log:
@@ -93,6 +95,7 @@ rule plm_cluster_create_padded_db:
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         runtime = "5h",
+        gpus = 1 if use_gpus else 0,
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_padded_db.log'
@@ -154,6 +157,7 @@ rule plm_cluster_conversion:
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         runtime = "1d",
+        gpus = 1 if use_gpus else 0,
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_convertalis.log'
@@ -163,11 +167,11 @@ rule plm_cluster_conversion:
         foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} >> {log}
         """
 
-checkpoint prepare_hmm_folders:
+rule prepare_plm_clusters:
     input:
         plm_cluster_done_conversion = f"{done_dir}/2_shared_genes_detection/plm_cluster_conversion.done",
     output:
-        output_folders = directory(f'{output_directory}/2_shared_genes_detection/hmms/'),
+        done = touch(f"{done_dir}/2_shared_genes_detection/plm_clusters.done"),
     conda:
         "pypy"
     params:
@@ -177,6 +181,7 @@ checkpoint prepare_hmm_folders:
         species = f'{output_directory}/nucleotide_list.txt',
         analysis_type = "evaluate_plm",
         proteome = f'{output_directory}/1_proteomes.fasta',
+        output_dir = f'{output_directory}/2_shared_genes_detection/hmms',
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 10, 4000),
@@ -185,100 +190,75 @@ checkpoint prepare_hmm_folders:
         f'{log_dir}/2_shared_genes_detection/hmms/prepare_hmm_folders.log'
     shell:
         """
-        python {reformat_clusters} --input {params.plm_clusters} --species {params.species} --starting-clusters {params.starting_clusters} --output-dir {output.output_folders} --output-csv {params.output_csv} --analysis-type {params.analysis_type} --proteome {params.proteome} &> {log}
+        python {reformat_clusters} --input {params.plm_clusters} --species {params.species} --starting-clusters {params.starting_clusters} --output-dir {params.output_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} --proteome {params.proteome} &> {log}
         """
-
-def hmm_folder_def(wildcards):
-    checkpoint_output = checkpoints.prepare_hmm_folders.get(**wildcards).output[0]
-    hmm_folders = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'{hmm_folder}/hmmsearch.done', hmm_folder = glob_wildcards(os.path.join(checkpoint_output, "{hmm_folder}", "unaligned")).hmm_folder)
-    return [hmm_folder for hmm_folder in hmm_folders]
 
 checkpoint evaluate_hmms_to_make:
     input:
         done1 = f"{done_dir}/2_shared_genes_detection/mmseqs2.done",
-        folder = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}",
+        done2 = f"{done_dir}/2_shared_genes_detection/plm_clusters.done"
     output:
-        hmm_evaluation_folder = directory(f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/chunks"),
+        hmm_evaluation_folder = directory(f"{output_directory}/2_shared_genes_detection/hmms/chunks/"),
     conda:
         "pypy"
     threads: 1
     resources:
         mem_mb = 10000,
         runtime = "1h",
-    log:
-        f"{log_dir}/2_shared_genes_detection/hmms/evaluate_hmms/"+"{hmm_folder}.log"
     params:
-        unaligned_folder = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/unaligned",
-        chunk_type = "homology_detection",
+        proteomes = f"{output_directory}/1_proteomes.fasta",
+        mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
+        plm_clusters = f"{output_directory}/2_shared_genes_detection/hmms/supercluster_map.csv",
+        chunk_type = "hmms1",
+    log:
+        f"{log_dir}/2_shared_genes_detection/hmms/evaluate_hmms_to_make.log"
     shell:
         """
         mkdir -p {output.hmm_evaluation_folder}
-        python {create_chunks} --input {params.unaligned_folder} --output {output.hmm_evaluation_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
+        python {create_chunks} --input {params.plm_clusters} --proteomes {params.proteomes} --mmseqs2 {params.mmseqs2_clusters} --output {output.hmm_evaluation_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
         """
 
 def hmm_group_def(wildcards):
     checkpoint_output = checkpoints.evaluate_hmms_to_make.get(**wildcards).output[0]
-    hmm_groups = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'{hmm_folder}/hmmbuild/{hmm_group}.done', hmm_group = glob_wildcards(os.path.join(checkpoint_output, "{hmm_group}.txt")).hmm_group, hmm_folder = wildcards.hmm_folder)
-    return [hmm_group for hmm_group in hmm_groups]
+    hmm_chunks = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild/{hmm_chunk}.done', hmm_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmm_chunk}.txt")).hmm_chunk)
+    return [hmm_chunk for hmm_chunk in hmm_chunks]
 
-rule align_for_hmms:
+rule extract_align_and_hmmbuild:
     input:
-        chunk_list = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/chunks/{hmm_group}.txt",
+        chunk_list = f"{output_directory}/2_shared_genes_detection/hmms/"+"chunks/{hmm_chunk}.txt",
     output:
-        done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'{hmm_folder}/align/{hmm_group}.done'),
+        done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild/{hmm_chunk}.done'),
     conda:
-        "famsa"
+        "pythonhmmer"
     threads: 2
+    resources:
+        mem_mb = 16000,
+        runtime = "12h",
     params:
-        align_output = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/align",
+        hmmbuild_dir = f"{output_directory}/2_shared_genes_detection/hmms/"+"hmms/",
+        proteomes = f"{output_directory}/1_proteomes.fasta",
+        mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
+        #tr_code = 'tr -d "'" ',
     shell:
         """
-        mkdir -p {params.align_output}
         cat {input.chunk_list} | parallel -j1 '
 
-        basename_file_without_extension=$(basename "{{}}" | sed "s/\.[^.]*$//")
-        output_file="{params.align_output}/${{basename_file_without_extension}}.aln"
+        # file is in a comma-delimitted format (plm_group,mmseqs2_cluster)
+        plm_group=$(basename {{}} | cut -d',' -f1)
+        mmseqs2_cluster=$(basename {{}} | cut -d',' -f2)
+
+        output_file="{params.hmmbuild_dir}${{plm_group}}/hmmbuilds/${{mmseqs2_cluster}}.hmm"
+        output_folder="{params.hmmbuild_dir}${{plm_group}}/hmmbuilds"
+        mkdir -p $output_folder
 
         # Skip if output file already exists
         if [[ -s "$output_file" ]]; then
             exit 0
         fi
 
-        echo "Aligning {{}} to $output_file"
-        famsa -t {threads} {{}} $output_file
-
-        '
-        """
-
-rule hmmbuild:
-    input:
-        chunk_list = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/chunks/"+"{hmm_group}.txt",
-        done1 = f'{done_dir}/2_shared_genes_detection/hmms/'+'{hmm_folder}/align/{hmm_group}.done',
-    output:
-        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/hmmbuild/"+"{hmm_group}.done"),
-    conda:
-        "hhsuite"
-    threads: 2
-    params:
-        hmmbuild_output = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/hmmbuild",
-        align_folder = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/align",
-    shell:
-        """
-        mkdir -p {params.hmmbuild_output}
-        cat {input.chunk_list} | parallel -j1 '
-
-        basename_file_without_extension=$(basename "{{}}" | sed "s/\.[^.]*$//")
-        input_file="{params.align_folder}/${{basename_file_without_extension}}.aln"
-        output_file="{params.hmmbuild_output}/${{basename_file_without_extension}}.hmm"
-
-        # Skip if output file already exists
-        if [[ -s "$output_file" ]]; then
-            exit 0
-        fi
-
-        echo "Aligning {{}} to $output_file"
-        hmmbuild --cpu {threads} $output_file $input_file
-
+        famsa -t {threads} \
+        <(python {extract_mmseqs2_cluster} --all-clusters {params.mmseqs2_clusters} --mmseqs2-cluster $mmseqs2_cluster --proteomes {params.proteomes}) \
+        /dev/stdout | hmmbuild --cpu {threads} --informat afa -n $mmseqs2_cluster $output_file -
         '
         """
 
@@ -286,56 +266,88 @@ rule finish_hmmbuild:
     input:
         hmm_group_def,
     output:
-        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/hmmbuild.done"),
-    
-rule concatenate_hmms:
+        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"hmmbuild.done"),
+
+checkpoint assess_new_hmm_chunks:
     input:
-        f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/hmmbuild.done"
+        done = f"{done_dir}/2_shared_genes_detection/hmms/"+"hmmbuild.done",
     output:
-        concatenated_hmm_file = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/concatenated.txt",
-        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/concatenated.done"),
+        hmm_folder = directory(f"{output_directory}/2_shared_genes_detection/hmms/"+"new_hmm_chunks"),
+        new_chunks_done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"new_hmm_chunks.done"),
+    conda:
+        "pythonhmmer"
+    threads: 1
+    resources:
+        mem_mb = 16000,
+        runtime = "1h",
     params:
-        hmms = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/hmmbuild/",
+        hmm_folder = f"{output_directory}/2_shared_genes_detection/hmms/hmms",
+        chunk_type = "hmms2",
+    log:
+        f"{log_dir}/2_shared_genes_detection/hmms/assess_new_hmm_chunks.log"
     shell:
         """
-        find {params.hmms} -name "*.hmm" -type f -print0 | xargs -0 cat >> {output.concatenated_hmm_file}
+        python {create_chunks} --input {params.hmm_folder} --output {output.hmm_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
         """
 
-rule hmmemit:
+def new_hmm_chunks_def(wildcards):
+    checkpoint_output = checkpoints.assess_new_hmm_chunks.get(**wildcards).output[0]
+    new_hmm_chunks = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'new_hmm_chunks/{new_hmm_chunk}/hmmsearch.done', new_hmm_chunk = glob_wildcards(os.path.join(checkpoint_output, "{new_hmm_chunk}.txt")).new_hmm_chunk)
+    return [new_hmm_chunk for new_hmm_chunk in new_hmm_chunks]
+
+rule concatenate_and_emit_hmms:
     input:
-        concatenated_hmm_file = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/concatenated.txt",
-        done = f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/concatenated.done",
+        f"{output_directory}/2_shared_genes_detection/hmms/"+"new_hmm_chunks/{new_hmm_chunk}.txt",
     output:
-        emitted_hmm_file = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/"+"emitted.txt",
-        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/hmmemit.done"),
+        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/new_hmm_chunks/"+"{new_hmm_chunk}/concatenated.done"),
     conda:
-        "hhsuite"
+        "pythonhmmer"
     shell:
         """
-        hmmemit -C {input.concatenated_hmm_file} > {output.emitted_hmm_file}
+        cat {input} | parallel -j1 '
+        hmm_folder="{{}}/hmmbuilds"
+        concatenated_hmm_file="{{}}/concatenated.txt"
+        emitted_seqs="{{}}/emitted.txt"
+
+        if [[ -s "$emitted_seqs" ]]; then
+            exit 0
+        fi
+
+        find $hmm_folder -name "*.hmm" -type f -print0 | xargs -0 cat >> $concatenated_hmm_file
+        hmmemit -C $concatenated_hmm_file > $emitted_seqs
+        '
         """
 
 rule hmmsearch:
     input:
-        emitted_hmm_file = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/"+"emitted.txt",
-        concatenated_hmm_file = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/concatenated.txt",
-        done = f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/hmmemit.done",
+        done = f"{done_dir}/2_shared_genes_detection/hmms/new_hmm_chunks/"+"{new_hmm_chunk}/concatenated.done",
+        chunk_file = f"{output_directory}/2_shared_genes_detection/hmms/"+"new_hmm_chunks/{new_hmm_chunk}.txt",
     output:
-        hmmsearch_results = f"{output_directory}/2_shared_genes_detection/hmms/"+"{hmm_folder}/"+"hmmsearch.txt",
-        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"{hmm_folder}/"+"hmmsearch.done"),
+        done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'new_hmm_chunks/{new_hmm_chunk}/hmmsearch.done'),
     conda:
-        "hhsuite"
+        "pythonhmmer"
     resources:
         mem_mb = 32000,
     threads: 2
     shell:
         """
-        hmmsearch --cpu {threads} --tblout {output.hmmsearch_results} {input.concatenated_hmm_file} {input.emitted_hmm_file}
+        cat {input.chunk_file} | parallel -j1 '
+
+        concatenated_hmm_file="{{}}/concatenated.txt"
+        emitted_seqs="{{}}/emitted.txt"
+        hmmsearch_file="{{}}/hmmsearch.txt"
+
+        if [[ -s "$hmmsearch_file" ]]; then
+            exit 0
+        fi
+
+        hmmsearch --cpu {threads} --tblout $hmmsearch_file $concatenated_hmm_file $emitted_seqs
+        '
         """
 
 rule reformat_clusters:
     input:
-        hmm_folder_def
+        new_hmm_chunks_def
     output:
         done=touch(f'{done_dir}/2_shared_genes_detection/full_clustering.done'),
     conda:
