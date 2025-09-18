@@ -56,7 +56,7 @@ if __name__ == '__main__':
         subclade_clade.name = f"frankenstein_{subclade}"
 
     if overwrite_root:
-        master_tree = ete3.Tree(os.path.join(args.input, all_species_trees[0], "species_trees", "inferred_species_tree.newick"), format=1)
+        master_tree = ete3.Tree(os.path.join(args.input, all_species_trees[0], "rooted.tree"), format=1)
     else:
         i = 0
         for subclade in tqdm(all_species_trees, desc="grafting subclades onto master tree"):

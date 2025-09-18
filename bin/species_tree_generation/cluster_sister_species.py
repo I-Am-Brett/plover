@@ -13,7 +13,7 @@ from scipy.cluster.hierarchy import linkage, fcluster
 from scipy.spatial.distance import squareform
 import networkx as nx
 from itertools import combinations
-#from constraint_solver import solve_for_reps
+from constraint_solver import solve_for_reps
 
 # Build the binary matrix
 def make_matrix(original_clusters, nucleotide_list):
