@@ -34,7 +34,7 @@ rule cluster_sister_species:
     conda:
         "pandas"
     resources:
-        runtime = "1d",
+        runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 15, 4000),
     params:
         sister_species_dir = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/sister_species/',
@@ -66,7 +66,7 @@ rule prepare_gene_trees_backbone:
     conda:
         "pypy"
     resources:
-        runtime = "1d",
+        runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000), 
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/prepare_backbone_tree_genes.log',
@@ -85,7 +85,7 @@ rule run_speciesrax_backbone:
     conda:
         "generax-v2.0.4"
     resources:
-        runtime = "2d",
+        runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 80, 16000),
     params:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/backbone'),
@@ -127,7 +127,7 @@ rule identify_subclades:
         runtime = "2h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
     params:
-        maximum_sp = 350,
+        maximum_sp = 600,
         sister_species = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/sister_species/sister_species_clusters.csv',
         reps = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/sister_species/sister_species_representatives.csv',
         speciesrax_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/rooting/backbone/rooted.tree',
@@ -160,7 +160,7 @@ checkpoint prepare_subclade_gene_trees:
     conda:
         "pypy"
     resources:
-        runtime = "1d",
+        runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000),
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/prepare_subclade_gene_trees.log',
@@ -183,9 +183,9 @@ rule speciesrax_subclades:
     conda:
         "generax-v2.0.4"
     resources:
-        runtime = "2d",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 25, 4000),
-    threads: 4
+        runtime = "12h",
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 85, 4000),
+    threads: 32
     params:
         output_speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/speciesrax/{family_file}'),
     shell:
@@ -208,9 +208,10 @@ rule speciesrax_subclades_root:
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/families/subclades/families_{family_file}.txt',
     shell:
         """
-        mkdir -p {params.root_output_dir}
-        snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime --unlock
-        snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime &> {log}
+        #wabfkehfkadh
+        #mkdir -p {params.root_output_dir}
+        #snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime --unlock
+        #snakemake -s /home/n10461116/git/plover/testing/rooting.smk --config species_tree={params.root_species_tree}/ root_output_directory={params.root_output_dir} family_file={params.family_file} --profile aqua --use-conda --conda-prefix {workflow.basedir}/conda_envs --rerun-triggers mtime &> {log}
         """
 
 rule speciesrax_subclades_done:
@@ -227,7 +228,7 @@ rule combine_subclades:
     conda:
         "pypy"
     resources:
-        runtime = "1d",
+        runtime = "2h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
     params:
         output_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/{iteration}/final_species_tree.nwk',
@@ -295,10 +296,10 @@ rule apply_support_values:
         final_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/full/final_species_tree.nwk',
         families_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling/full/families/final_families.txt',
     resources:
-        runtime = "1d",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 16000),
+        runtime = "2d",
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 350, 16000),
     threads: 20
     shell:
         """
-        mpiexec -np {threads} generax --families {params.families_file} --strategy SKIP --si-strategy EVAL --species-tree {params.final_tree} --rec-model UndatedDTL --per-family-rates --si-quartet-support --prefix {params.speciesrax_folder}
+        mpiexec -np {threads} generax --families {params.families_file} --strategy SKIP --si-strategy EVAL --species-tree {params.final_tree} --rec-model UndatedDTL --per-family-rates --si-estimate-bl --prefix {params.speciesrax_folder}
         """

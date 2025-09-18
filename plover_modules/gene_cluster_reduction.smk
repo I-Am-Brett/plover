@@ -13,7 +13,7 @@ rule reduce_cluster_count_choosing:
     log:
         f'{log_dir}/4_reduce_gene_families.log'
     resources:
-        runtime = "2d",
+        runtime = "8h",
         mem_mb = 350000, 
     threads:
         1
@@ -42,7 +42,7 @@ rule explode_chosen_genes:
         f'{log_dir}/5_chosen_shared_genes/explode.log'
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f"{output_directory}/1_proteomes.fasta", 16, 4000),
-        runtime = "2d",
+        runtime = "4h",
     shell:
         """
         mkdir -p {output.cluster_dir}
@@ -60,7 +60,8 @@ checkpoint make_gene_cluster_reduction_chunks:
         "pypy"
     threads: 1
     resources:
-        mem_mb = 10000
+        mem_mb = 10000,
+        runtime = "3h"
     log:
         f'{log_dir}/5_chosen_shared_genes/make_chunks.log'
     shell:
@@ -68,4 +69,3 @@ checkpoint make_gene_cluster_reduction_chunks:
         mkdir -p {output.gene_cluster_reduction_chunks_folder}
         python {create_chunks} --input {input.clusters_dir} --output {output.gene_cluster_reduction_chunks_folder} --max-chunks {max_chunks} --type gene_cluster_reduction &> {log}
         """
-

@@ -31,7 +31,7 @@ checkpoint prepare_genome_list:
     conda:
         "pypy"
     resources:
-        runtime = "1d",
+        runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 15, 4000),
     log:
         f"{log_dir}/10_species_tree_generation/prepare_genome_list.log"
@@ -55,6 +55,8 @@ checkpoint count_species_per_disjoint_set:
     output:
         count_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/species_count.txt',
         done_file = touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/species_count.done'),
+    resources:
+        runtime = "3h",
     run:
         # Count the number of species in the disjoint set
         with open(input[0], 'r') as f:

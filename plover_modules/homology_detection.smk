@@ -15,7 +15,7 @@ checkpoint mmseqs2_orthology_cluster:
         mmseqs2_dir = f'{output_directory}/2_shared_genes_detection/mmseqs2',
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 20, 8000),
-        runtime = "48h",
+        runtime = "8h",
         gpus = 1 if use_gpus else 0,
     conda:
         f"{snakemake_envs}/mmseqs2-v14.7e284.yml"
@@ -41,6 +41,8 @@ rule symlink_mmseqs2:
     params:
         orthology_source = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
+    resources:
+        runtime = "1h"
     shell:
         """
         ln -nsf {params.orthology_source} {params.orthology_target}
@@ -60,10 +62,10 @@ rule plm_cluster_create_db:
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
         prostt5_path = f"{external_tools}/prostt5/weights",
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 100, 16000),
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
-        runtime = "2d",
-    threads: 1,
+        runtime = "48h",
+    threads: 2,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_createdb.log'
     shell:
@@ -74,9 +76,9 @@ rule plm_cluster_create_db:
 
         # Create sequence database
         if [[ {use_gpus} == "True" ]]; then
-            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --gpu 1 >> {log}
+            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --gpu 1 --threads {threads} >> {log}
         else
-            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} >> {log}
+            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --threads {threads} >> {log}
         fi
         echo 'Database created' >> {log}
         """
@@ -124,7 +126,7 @@ rule plm_cluster_search:
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
-        runtime = "2d",
+        runtime = "48h",
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_search.log'
@@ -156,7 +158,7 @@ rule plm_cluster_conversion:
         output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv",
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
-        runtime = "1d",
+        runtime = "3h",
         gpus = 1 if use_gpus else 0,
     threads: 1,
     log:
@@ -184,8 +186,9 @@ rule prepare_plm_clusters:
         output_dir = f'{output_directory}/2_shared_genes_detection/hmms',
     threads: 1,
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 10, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 32, 4000),
         runtime = "2h",
+        gpus = 0,
     log:
         f'{log_dir}/2_shared_genes_detection/hmms/prepare_hmm_folders.log'
     shell:
@@ -230,10 +233,11 @@ rule extract_align_and_hmmbuild:
         done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild/{hmm_chunk}.done'),
     conda:
         "pythonhmmer"
-    threads: 2
+    threads: 1
     resources:
-        mem_mb = 16000,
-        runtime = "12h",
+        mem_mb = 200000,
+        runtime = "24h",
+        gpus = 0,
     params:
         hmmbuild_dir = f"{output_directory}/2_shared_genes_detection/hmms/"+"hmms/",
         proteomes = f"{output_directory}/1_proteomes.fasta",
@@ -302,6 +306,8 @@ rule concatenate_and_emit_hmms:
         done = touch(f"{done_dir}/2_shared_genes_detection/hmms/new_hmm_chunks/"+"{new_hmm_chunk}/concatenated.done"),
     conda:
         "pythonhmmer"
+    resources:
+        runtime = "12h",
     shell:
         """
         cat {input} | parallel -j1 '
@@ -328,7 +334,8 @@ rule hmmsearch:
         "pythonhmmer"
     resources:
         mem_mb = 32000,
-    threads: 2
+        runtime = "48h",
+    threads: 4
     shell:
         """
         cat {input.chunk_file} | parallel -j1 '
@@ -360,7 +367,7 @@ rule reformat_clusters:
         analysis_type = "evaluate_hmms",
     threads: 1,
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 10, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 32, 4000),
         runtime = "2h",
     log:
         f'{log_dir}/2_shared_genes_detection/cluster_reformat.log'
@@ -377,6 +384,8 @@ rule symlink_full:
     params:
         orthology_source = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
         orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
+    resources:
+        runtime = "1h",
     shell:
         """
         ln -nsf {params.orthology_source} {params.orthology_target}

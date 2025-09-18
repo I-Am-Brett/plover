@@ -13,6 +13,8 @@ checkpoint prepare_taxa_sampling_speciesrax_only:
         rogue_sampling_param = rogue_sampling,
     conda: 
         "pypy"
+    resources:
+        runtime = "8h",
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/prepare_taxa_sampling.log',
     shell:
@@ -37,6 +39,8 @@ rule ony_speciesrax_prepare_gene_trees:
         gene_trees_dir = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/{iteration}/genes',
         gene_trees_dir_full = f'{output_directory}/8_gene_trees',
     threads: 1,
+    resources:
+        runtime = "8h",
     run:
         # Read the gene tree names
         with open(params.gene_tree_names, 'r') as f:
@@ -78,7 +82,7 @@ rule only_speciesrax_run_speciesrax:
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/{iteration}/speciesrax_families.txt',
         gpus = 1 if use_gpus else 0,
     resources:
-        runtime = "2d",
+        runtime = "8h",
         mem_mb = 500000,
         gpus = 1 if use_gpus else 0,
     threads: 12

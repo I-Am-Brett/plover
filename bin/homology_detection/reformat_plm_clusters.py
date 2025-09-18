@@ -83,7 +83,7 @@ if __name__ == '__main__':
     parent_parser.add_argument('--output-clusters', help='output clusters file', required=False)
     parent_parser.add_argument('--analysis-type', type=str, required=True, help='What type of analysis to perform')
     parent_parser.add_argument('--proteome', type=str, help='Full proteome fasta file', required=False)
-    parent.parser.add_argument('--hosts', type=str, help='Hosts file', required=False)
+    parent_parser.add_argument('--hosts', type=str, help='Hosts file', required=False)
     args = parent_parser.parse_args()
 
     logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
@@ -99,6 +99,7 @@ if __name__ == '__main__':
         logging.info("Reading PLM cluster links")
         df = pl.read_csv(args.input, separator="\t", has_header=False)
         df = df.rename({"column_1": "query", "column_2": "target", "column_11": "evalue", "column_12": "bitscore"})
+        #df = df.rename({"column_1": "query", "column_2": "target", "column_3": "evalue", "column_4": "bitscore"})
         df = df.with_columns(
             pl.col("evalue").cast(pl.Float64),
             pl.col("bitscore").cast(pl.Float64)
@@ -106,7 +107,7 @@ if __name__ == '__main__':
 
         df = df.filter(
             (pl.col("query") != pl.col("target")) &
-            (pl.col("evalue") < 1e-4) &
+            (pl.col("evalue") < 1e-8) &
             (pl.col("bitscore") > 200)
         )
         df.write_csv(args.output_csv)
@@ -117,58 +118,103 @@ if __name__ == '__main__':
         for row in df_clusters.iter_rows():
             starting_clusters[row[0]].append(row[1])
 
-        logging.info("Clustering PLM links")
-        cluster_links = df.iter_rows()
-        cluster_to_set = {}
-        super_clusters = []
+        # logging.info("Clustering PLM links")
+        # cluster_links = df.iter_rows()
+        # cluster_to_set = {}
+        # super_clusters = []
 
-        for a, b, *_ in tqdm(cluster_links, desc="Clustering"):
-            set_a = cluster_to_set.get(a)
-            set_b = cluster_to_set.get(b)
+        # for a, b, *_ in tqdm(cluster_links, desc="Clustering"):
+        #     set_a = cluster_to_set.get(a)
+        #     set_b = cluster_to_set.get(b)
 
-            if set_a and set_b and set_a != set_b:
-                set_a.update(set_b)
-                for x in set_b:
-                    cluster_to_set[x] = set_a
-                super_clusters.remove(set_b)
-            elif set_a:
-                set_a.add(b)
-                cluster_to_set[b] = set_a
-            elif set_b:
-                set_b.add(a)
-                cluster_to_set[a] = set_b
-            else:
-                new = {a, b}
-                super_clusters.append(new)
-                cluster_to_set[a] = new
-                cluster_to_set[b] = new
+        #     if set_a and set_b and set_a != set_b:
+        #         set_a.update(set_b)
+        #         for x in set_b:
+        #             cluster_to_set[x] = set_a
+        #         super_clusters.remove(set_b)
+        #     elif set_a:
+        #         set_a.add(b)
+        #         cluster_to_set[b] = set_a
+        #     elif set_b:
+        #         set_b.add(a)
+        #         cluster_to_set[a] = set_b
+        #     else:
+        #         new = {a, b}
+        #         super_clusters.append(new)
+        #         cluster_to_set[a] = new
+        #         cluster_to_set[b] = new
 
-        all_clusters = set(starting_clusters.keys())
-        linked_clusters = set(cluster_to_set.keys())
-        singleton_clusters = all_clusters - linked_clusters
-        for cluster in singleton_clusters:
-            super_clusters.append({cluster})
+        # all_clusters = set(starting_clusters.keys())
+        # linked_clusters = set(cluster_to_set.keys())
+        # singleton_clusters = all_clusters - linked_clusters
+        # #for cluster in singleton_clusters:
+        # #    super_clusters.append({cluster})
 
-        logging.info(f"Total superclusters: {len(super_clusters)}")
+        # logging.info(f"Total superclusters: {len(super_clusters)}")
 
-        #merged_superclusters = [sc for sc in super_clusters if len(sc) > 1]
+        # #merged_superclusters = [sc for sc in super_clusters if len(sc) > 1]
 
-        # === host-only filter step ===
-        # keep only superclusters that include at least one non-host species across all their genes
-        kept_superclusters = []
-        dropped = 0
-        for sc in super_clusters:
-            # collect species present in this supercluster via underlying gene IDs
-            species_in_sc = set()
-            for mmseqs_id in sc:
-                for gene_id in starting_clusters.get(mmseqs_id, []):
-                    species_in_sc.add(gene_to_species(gene_id))
+        # # === host-only filter step ===
+        # # keep only superclusters that include at least one non-host species across all their genes
+        # kept_superclusters = []
+        # dropped = 0
+        # for sc in super_clusters:
+        #     # collect species present in this supercluster via underlying gene IDs
+        #     species_in_sc = set()
+        #     for mmseqs_id in sc:
+        #         for gene_id in starting_clusters.get(mmseqs_id, []):
+        #             species_in_sc.add(gene_to_species(gene_id))
 
-            # if every species is a host, drop; else keep
-            if hosts_set and species_in_sc.issubset(hosts_set):
-                dropped += 1
-            else:
-                kept_superclusters.append(sc)
+        #     # if every species is a host, drop; else keep
+        #     if hosts_set and species_in_sc.issubset(hosts_set):
+        #         dropped += 1
+        #     else:
+        #         kept_superclusters.append(sc)
+
+        logging.info("Clustering PLM links via DSU")
+
+        parent = {}
+        size = {}
+
+        def find(x):
+            # path compression
+            # initialize lazily
+            if x not in parent:
+                parent[x] = x
+                size[x] = 1
+                return x
+            # compress
+            while parent[x] != x:
+                parent[x] = parent[parent[x]]
+                x = parent[x]
+            return x
+
+        def union(a, b):
+            ra, rb = find(a), find(b)
+            if ra == rb:
+                return
+            # union by size
+            if size[ra] < size[rb]:
+                ra, rb = rb, ra
+            parent[rb] = ra
+            size[ra] += size[rb]
+
+        # consume edges
+        for a, b, *_ in tqdm(df.iter_rows(), desc="Clustering"):
+            if a != b:  # optional: skip self-loops
+                union(a, b)
+
+        # build components
+        components = defaultdict(set)
+        # include all nodes, even isolated ones
+        for node in tqdm(starting_clusters.keys(), desc="Building components"):
+            root = find(node)  # initializes unseen singletons too
+            components[root].add(node)
+
+        super_clusters = list(components.values())
+        logging.info(f"Total superclusters (including singletons): {len(super_clusters)}")
+        super_clusters = [sc for sc in super_clusters if len(sc) > 1]
+        logging.info(f"Total superclusters (excluding singletons): {len(super_clusters)}")
 
         # name_to_seq = {}
         # with open(args.proteome) as f:
@@ -177,7 +223,7 @@ if __name__ == '__main__':
 
         os.makedirs(os.path.join(args.output_dir), exist_ok=True)
         with open(os.path.join(args.output_dir, 'supercluster_map.csv'), 'w') as out_csv:
-            for idx, supercluster in enumerate(tqdm(kept_superclusters, desc="Writing superclusters")):
+            for idx, supercluster in enumerate(tqdm(super_clusters, desc="Writing superclusters")):
                 #hmm_dir = os.path.join(args.output_dir, f"{idx}/unaligned")
                 #os.makedirs(hmm_dir, exist_ok=True)
                 for mmseqs2_id in supercluster:
@@ -245,8 +291,8 @@ if __name__ == '__main__':
         all_ids = set(df_hmm['target']).union(set(df_hmm['query']))
 
         # Filter the dataframe by score and E-value
-        df_hmm = df_hmm[df_hmm['seq_score'] > 10]
-        df_hmm = df_hmm[df_hmm['seq_E'] < 1e-4]
+        df_hmm = df_hmm[df_hmm['seq_score'] > 20]
+        df_hmm = df_hmm[df_hmm['seq_E'] < 1e-6]
 
         # Remove any rows where the target and query are the same
         df_hmm = df_hmm[df_hmm['target'] != df_hmm['query']]
