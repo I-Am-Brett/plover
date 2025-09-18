@@ -9,14 +9,13 @@ checkpoint mmseqs2_orthology_cluster:
         rep_clusters=f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta",
         done=touch(f'{done_dir}/2_shared_genes_detection/mmseqs2.done'),
     threads:
-        8
+        min(8, max_cpus)
     params:
         output_prefix = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog',
         mmseqs2_dir = f'{output_directory}/2_shared_genes_detection/mmseqs2',
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 20, 8000),
         runtime = "8h",
-        gpus = 1 if use_gpus else 0,
     conda:
         f"{snakemake_envs}/mmseqs2-v14.7e284.yml"
     log:
@@ -65,7 +64,7 @@ rule plm_cluster_create_db:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 100, 16000),
         gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
         runtime = "48h",
-    threads: 2,
+    threads: min(2, max_cpus),
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_createdb.log'
     shell:
@@ -187,8 +186,7 @@ rule prepare_plm_clusters:
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 32, 4000),
-        runtime = "2h",
-        gpus = 0,
+        runtime = "4h",
     log:
         f'{log_dir}/2_shared_genes_detection/hmms/prepare_hmm_folders.log'
     shell:
@@ -206,8 +204,8 @@ checkpoint evaluate_hmms_to_make:
         "pypy"
     threads: 1
     resources:
-        mem_mb = 10000,
-        runtime = "1h",
+        mem_mb = min(4000, max_mem * 1024),
+        runtime = "2h",
     params:
         proteomes = f"{output_directory}/1_proteomes.fasta",
         mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
@@ -235,9 +233,8 @@ rule extract_align_and_hmmbuild:
         "pythonhmmer"
     threads: 1
     resources:
-        mem_mb = 200000,
-        runtime = "24h",
-        gpus = 0,
+        mem_mb = min(64000, max_mem * 1024),
+        runtime = "48h",
     params:
         hmmbuild_dir = f"{output_directory}/2_shared_genes_detection/hmms/"+"hmms/",
         proteomes = f"{output_directory}/1_proteomes.fasta",
@@ -282,8 +279,8 @@ checkpoint assess_new_hmm_chunks:
         "pythonhmmer"
     threads: 1
     resources:
-        mem_mb = 16000,
-        runtime = "1h",
+        mem_mb = min(4000, max_mem * 1024),
+        runtime = "2h",
     params:
         hmm_folder = f"{output_directory}/2_shared_genes_detection/hmms/hmms",
         chunk_type = "hmms2",
@@ -307,7 +304,7 @@ rule concatenate_and_emit_hmms:
     conda:
         "pythonhmmer"
     resources:
-        runtime = "12h",
+        runtime = "24h",
     shell:
         """
         cat {input} | parallel -j1 '
@@ -333,9 +330,10 @@ rule hmmsearch:
     conda:
         "pythonhmmer"
     resources:
-        mem_mb = 32000,
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk_not_direct(wildcards, input, 32, 16000, "chunk_file", "/concatenated.txt"),
+        #get_mem_mb_chunk(wildcards, input, multiplier, default, input_name):
         runtime = "48h",
-    threads: 4
+    threads: min(4, max_cpus),
     shell:
         """
         cat {input.chunk_file} | parallel -j1 '

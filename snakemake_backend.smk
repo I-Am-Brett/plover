@@ -23,6 +23,22 @@ else:
         for item in nucleotides:
             f.write("%s\n" % item)
 
+# max_cpus
+max_cpus = config.get('max_cpus', 32)
+if isinstance(max_cpus, int) and max_cpus > 0:
+    pass
+else:
+    raise ValueError("max_cpus must be a positive integer")
+    exit(1)
+
+# max_mem
+max_mem = config.get('max_mem', 1000) # in GB
+if isinstance(max_mem, int) and max_mem > 0:
+    pass
+else:
+    raise ValueError("max_mem must be a positive integer")
+    exit(1)
+
 # hosts
 if os.path.exists(os.path.join(output_directory, 'hosts.txt')):
     with open(os.path.join(output_directory, 'hosts.txt'), 'r') as f:
@@ -128,12 +144,6 @@ else:
     )
     outgroup_cmd = ""
 
-# Rogue sampling
-rogue_sampling = config.get('rogue_sampling', False)  # Default: False
-if not isinstance(rogue_sampling, bool):
-    raise ValueError("rogue_sampling must be true or false")
-    exit(1)
-
 if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt')):
     # Read it and see if it matches the current config.
     with open(os.path.join(output_directory, 'plover_metadata', 'config.txt'), 'r') as f:
@@ -200,7 +210,6 @@ else:
         f.write(f"multi_copy_genes: {multi_copy_genes}\n")
         f.write(f"organism_group: {organism_group}\n")
         f.write(f"outgroup: {outgroup}\n")
-        f.write(f"rogue_sampling: {rogue_sampling}\n")
         f.write(f"hosts: {os.path.join(output_directory, 'hosts.txt')}\n")
         f.write(f"markers: {os.path.join(output_directory, 'markers.txt')}\n")
 
@@ -223,13 +232,14 @@ print(f"gene_tree_tool       : {gene_tree_tool}")
 print(f"gpus                 : {use_gpus}")
 print(f"homology_search      : {homology_search}")
 print(f"max_chunks           : {max_chunks}")
+print(f"max_cpus             : {max_cpus}")
+print(f"max_mem              : {max_mem} GB")
 print(f"min_genes            : {min_genes}")
 print(f"multi_copy_genes     : {multi_copy_genes}")
 print(f"nucleotides          : {len(nucleotides)} nucleotides provided")
 print(f"organism_group       : {organism_group}")
 print(f"outgroup             : {outgroup}")
 print(f"output_directory     : {output_directory}") 
-print(f"rogue_sampling       : {rogue_sampling}\n")
 
 
 ############################################
@@ -254,11 +264,11 @@ benchmarks_dir = f'{output_directory}/plover_metadata/benchmarks'
 
 create_chunks = f'{snakemake_dir}/misc/make_chunks.py'
 
-def get_largest_size(chunk_filepath):
+def get_largest_size(chunk_filepath, specific_file=None):
     largest_size = 0
     with open(chunk_filepath, 'r') as f:
         for line in f:
-            current_size = os.path.getsize(line.strip())
+            current_size = os.path.getsize(f"{line.strip()}{specific_file}" if specific_file else line.strip())
             if current_size > largest_size:
                 largest_size = current_size
     return largest_size
@@ -270,7 +280,20 @@ def get_mem_mb_chunk(wildcards, input, multiplier, default, input_name):
         raise ValueError(f"Input {input_name} not found in {input}. Available inputs: {list(input.keys())}")
     largest_size = get_largest_size(chunk_file)
     # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
-    return max(int(math.ceil((largest_size * multiplier) / (1024 * 1024))), default)
+    required_mb = max(int(math.ceil((largest_size * multiplier) / (1024 * 1024))), default)
+    current_mem = min(required_mb, max_mem * 1024)
+    return current_mem
+
+def get_mem_mb_chunk_not_direct(wildcards, input, multiplier, default, input_name, specific_file):
+    try:
+        chunk_file = getattr(input, input_name)
+    except AttributeError:
+        raise ValueError(f"Input {input_name} not found in {input}. Available inputs: {list(input.keys())}")
+    largest_size = get_largest_size(chunk_file, specific_file=specific_file)
+    # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
+    required_mb = max(int(math.ceil((largest_size * multiplier) / (1024 * 1024))), default)
+    current_mem = min(required_mb, max_mem * 1024)
+    return current_mem
 
 def get_mem_mb_crawler(wildcards, input, root_path, extension, multiplier, default):
     # Identify how much RAM is needed for this particular chunk
@@ -282,13 +305,17 @@ def get_mem_mb_crawler(wildcards, input, root_path, extension, multiplier, defau
                 current_size = os.path.getsize(filepath)
                 total_size += current_size
     # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
-    return max(int(math.ceil((total_size * multiplier) / (1024 * 1024))), default)
+    required_mb = max(int(math.ceil((total_size * multiplier) / (1024 * 1024))), default)
+    current_mem = min(required_mb, max_mem * 1024)
+    return current_mem
 
 def get_mem_mb_single_file(wildcards, input, filepath, multiplier, default):
     # Identify how much RAM is needed for this particular chunk
     current_size = os.path.getsize(filepath)
     # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
-    return max(int(math.ceil((current_size * multiplier) / (1024 * 1024))), default)
+    required_mb = max(int(math.ceil((current_size * multiplier) / (1024 * 1024))), default)
+    current_mem = min(required_mb, max_mem * 1024)
+    return current_mem
 
 def get_gpu_count(wildcards, input, use_gpus):
     # Identify how many GPUs are needed for this particular chunk
@@ -304,7 +331,7 @@ def get_threads_chunk(wildcards, input, threshold, default, input_name):
     largest_size = get_largest_size(chunk_file)
     largest_size_mb = largest_size / (1024 * 1024)
     # Return the (largest_size / {threshold}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
-    return min(max(int(math.ceil(largest_size_mb / threshold)), default), 32)  # Limit to a maximum of 32 threads
+    return min(max(int(math.ceil(largest_size_mb / threshold)), default), max_cpus)  # Limit to a maximum of 32 threads
 
 ###############################
 ##### IMPORT PLOVER MODULES #####

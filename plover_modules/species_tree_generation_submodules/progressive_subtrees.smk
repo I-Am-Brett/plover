@@ -40,6 +40,7 @@ rule prepare_gene_trees_backbone:
     resources:
         runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000), 
+    threads: 1,
     log:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/prepare_backbone_tree_genes.log',
     shell:
@@ -62,7 +63,7 @@ rule run_speciesrax_backbone:
     params:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/backbone'),
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/families/families_backbone.txt',
-    threads: 32
+    threads: min(32, max_cpus)
     shell:
         """
         mkdir -p {params.speciesrax_folder}
@@ -157,7 +158,7 @@ rule speciesrax_subclades:
     resources:
         runtime = "12h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 85, 4000),
-    threads: 32
+    threads: min(32, max_cpus)
     params:
         output_speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/{family_file}'),
     shell:
@@ -262,7 +263,7 @@ rule apply_support_values:
     resources:
         runtime = "2d",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 350, 16000),
-    threads: 20
+    threads: min(32, max_cpus)
     shell:
         """
         mpiexec -np {threads} generax --families {params.families_file} --strategy SKIP --si-strategy EVAL --species-tree {params.final_tree} --rec-model UndatedDTL --per-family-rates --si-estimate-bl --prefix {params.speciesrax_folder}

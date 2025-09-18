@@ -8,7 +8,7 @@ checkpoint make_gene_prediction_chunks:
         "pypy"
     threads: 1
     resources:
-        mem_mb = 10000,
+        mem_mb = min(4000, max_mem * 1024),
         runtime = "1h",
     params:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',

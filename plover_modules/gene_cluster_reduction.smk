@@ -14,7 +14,7 @@ rule reduce_cluster_count_choosing:
         f'{log_dir}/4_reduce_gene_families.log'
     resources:
         runtime = "8h",
-        mem_mb = 350000, 
+        mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/3_final_homolog_clusters.tsv', 100, 16000), 
     threads:
         1
     params:
@@ -60,7 +60,7 @@ checkpoint make_gene_cluster_reduction_chunks:
         "pypy"
     threads: 1
     resources:
-        mem_mb = 10000,
+        mem_mb = min(16000, max_mem * 1024),
         runtime = "3h"
     log:
         f'{log_dir}/5_chosen_shared_genes/make_chunks.log'

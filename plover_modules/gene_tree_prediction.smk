@@ -13,7 +13,7 @@ rule align_gene_families:
         done = touch(f'{done_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.done'),
     conda:
         f"{snakemake_envs}/famsa.yml" 
-    threads: 2
+    threads: min(2, max_cpus)
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 4000, "gene_cluster_reduction_chunk"),
         runtime = "8h",
@@ -203,7 +203,6 @@ rule predict_gene_trees:
         '
         """
 
-
 rule gene_trees_done:
     input:
         detect_groups
@@ -216,8 +215,8 @@ rule validate_gene_trees:
     output:
         touch(f'{done_dir}/9_all_gene_trees_made_binary.done')
     resources:
-        mem_mb=8000,
-        runtime = "8h"
+        mem_mb=min(16000, max_mem * 1024),
+        runtime = "16h"
     conda:
         f"{snakemake_envs}/ape_R.yml"
     log:
@@ -231,7 +230,7 @@ rule compress_gene_trees:
     output:
         touch(f'{done_dir}/9_all_gene_trees_compressed.done')
     resources:
-        mem_mb=8000,
+        mem_mb=min(16000, max_mem * 1024),
         runtime = "8h"
     conda:
         f"{snakemake_envs}/ape_R.yml"
