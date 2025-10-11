@@ -81,10 +81,6 @@ def get_hmms1_inputs(input):
     return input_files
     
 def get_hmms2_inputs(input):
-    if not os.path.exists(input):
-        logging.error(f"Input file {input} does not exist")
-        exit(1)
-    
     input_file_sizes = {}
     
     # input is a folder. Inside every folder is many files called "xyz.hmm"
@@ -176,7 +172,11 @@ if __name__ == '__main__':
     if args.type == 'hmms1':
         input_file_sizes = get_hmms1_inputs(args.input)
     elif args.type == 'hmms2':
-        input_file_sizes = get_hmms2_inputs(args.input)
+        if os.path.exists(args.input):
+            input_file_sizes = get_hmms2_inputs(args.input)
+        else:
+            os.makedirs(args.output, exist_ok=True)
+            exit(0)
     else:
         input_files = get_input_files(args.input, args.type)
         if len(input_files) == 0:

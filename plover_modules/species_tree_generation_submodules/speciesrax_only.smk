@@ -49,8 +49,8 @@ rule only_speciesrax_run_speciesrax:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax'),
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax_families.txt',
     resources:
-        runtime = "8h",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 350, 16000),
+        runtime = "48h",
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 500, 32000),
     threads: min(32, max_cpus)
     shell:
         """

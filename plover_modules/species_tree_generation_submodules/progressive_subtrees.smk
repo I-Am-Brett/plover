@@ -58,8 +58,8 @@ rule run_speciesrax_backbone:
     conda:
         "generax-v2.0.4"
     resources:
-        runtime = "8h",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 240, 16000),
+        runtime = "48h",
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 450, 16000),
     params:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/backbone'),
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/families/families_backbone.txt',

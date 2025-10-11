@@ -185,6 +185,12 @@ def update_underrepresented_species(underrepresented_species, tmp_matrix, chosen
         genes_to_add.update(species_to_genes[i].intersection(species_to_genes[j]))
     genes_to_add = list(genes_to_add)
     logging.info(f"Adding {len(genes_to_add)} genes to the matrix for species pairs that will never meet the minimum cover requirement")
+    # Save the underrepresented species pairs to a file for reference
+    with open(f"{args.output_directory}/underrepresented_species_pairs.txt", 'w') as f:
+        for i, j in underrepresented_species:
+            species_i_name = species[i]
+            species_j_name = species[j]
+            f.write(f"{species_i_name},{species_j_name}\n")
 
     current_representation = update_cooccurrence_matrix(tmp_matrix, genes_to_add, current_representation, pair_indices, matching_pairs, iteration_counter)
     

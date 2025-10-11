@@ -104,10 +104,10 @@ rule trim_gene_family_alignments:
         fi
 
         # Run BMGE iteratively. Starting with -h score of 0.4, 0.6, 0.8, then 1. After each iteration, check if the output file has fewer headers (>) than the input file. If so, continue to retry. If it has the same headers, break the loop. If we go through all the values and still have fewer headers, just copy the input file to the output file.
-        for h in 0.4 0.6 0.8 0.99 1; do
-            for g in 0.2 0.4 0.6 0.8 0.99 1; do
+        for h in 0.6 0.8 0.99 1; do
+            for g in 0.6 0.8 0.99 1; do
                 echo "Running BMGE with -h $h and -g $g"
-                bmge -i $famsa_input_file -of $output_file -h $h -g $g -t AA -m BLOSUM60
+                bmge -i $famsa_input_file -of $output_file -h $h -g $g -t AA -m BLOSUM62
                 if [[ $(grep -c "^>" $output_file) -eq $(grep -c "^>" $famsa_input_file) ]]; then
                     break 2
                 fi
