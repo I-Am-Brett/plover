@@ -344,6 +344,39 @@ def get_final_subclades(clade_names, clade_descendants, sister_species_dict):
     
     return chosen_clades
 
+def closest_outgroup_leaf(tree, clade_name, leaf_names):
+    """
+    Return the name of the leaf (species) that is NOT under clade_name
+    with the minimal branch distance to the clade's MRCA node.
+    """
+    clade_node = tree.search_nodes(name=clade_name)[0]
+    clade_leaf_names = {leaf.name for leaf in clade_node.get_leaves()}
+    outside_candidates = [ln for ln in leaf_names if ln not in clade_leaf_names]
+    if not outside_candidates:
+        return None
+    # Distance from clade MRCA to each outside leaf
+    best = min(outside_candidates, key=lambda ln: tree.get_distance(clade_node, tree.search_nodes(name=ln)[0]))
+    return best
+
+
+def add_outgroups_to_chosen_clades(tree, chosen_clades, leaf_names, min_size=3):
+    """
+    For each clade with >= min_size members, add the closest outgroup leaf (by MRCA->leaf distance).
+    Returns (augmented_chosen_clades, outgroup_map) where outgroup_map is {clade_name: outgroup_leaf}.
+    """
+    outgroup_map = {}
+    augmented = {}
+    for clade, members in chosen_clades.items():
+        augmented_members = list(members)
+        if len(members) >= min_size:
+            og = closest_outgroup_leaf(tree, clade, leaf_names)
+            if og is not None:
+                outgroup_map[clade] = og
+                if og not in augmented_members:
+                    augmented_members.append(og)
+        augmented[clade] = augmented_members
+    return augmented, outgroup_map
+
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description='Identify functional groups within the master tree.')
     parser.add_argument('--sisters', type=str, help='Path to the sister species TSV.')
@@ -355,6 +388,7 @@ if __name__ == '__main__':
     parser.add_argument('--gene-trees', type=str, help='Path to the gene trees file.')
     parser.add_argument('--gene-names', type=str, help='Path to the gene names file (newline-delimited... same order as the gene trees file).')
     parser.add_argument('--genome-list', type=str, help='Path to the genome list file (newline-delimited).')
+    parser.add_argument('--outgroups-map', type=str, help='Path to CSV mapping subclade to chosen outgroup leaf.')
     args = parser.parse_args()
 
     # Logging setup
@@ -395,6 +429,16 @@ if __name__ == '__main__':
     # Create a dictionary of clades and their descendants
     chosen_clades = get_final_subclades(clade_names, clade_descendants, sister_species_dict)
     #print(chosen_clades)
+
+    # Add a single nearest outgroup leaf to any subclade with >=3 members
+    chosen_clades, outgroup_map = add_outgroups_to_chosen_clades(backbone_tree, chosen_clades, leaf_names, min_size=3)
+
+    # Write subclade->outgroup CSV if requested
+    if args.outgroups_map:
+        with open(args.outgroups_map, 'w') as f_og:
+            f_og.write("subclade,outgroup\n")
+            for clade, og in outgroup_map.items():
+                f_og.write(f"{clade},{og}\n")
 
     # Export the clades to a CSV file
     with open(args.output_clades, 'w') as f:

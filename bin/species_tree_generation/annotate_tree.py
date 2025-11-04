@@ -9,329 +9,315 @@ import argparse
 import os
 import pandas as pd
 import numpy as np
-from collections import defaultdict, Counter
+from collections import defaultdict
 import ete3
-import copy
 from tqdm import tqdm
 import logging
 from make_gene_matrix import make_matrix
 import re
-from itertools import product
 
-def determine_tree_type(input_folder):
-    """
-    Determine the type of tree (small or large) based on the species count file.
-    """
-
-    species_count_file = os.path.join(args.input_folder, 'species_count.txt')
-    with open(species_count_file, 'r') as f:
-        species_count = int(f.read().strip())
-    if species_count >= 1500:
-        tree_type = 'large'
-    elif species_count >= 4:
-        tree_type = 'small'
-    else:
-        logging.info("Species count is too low, exiting.")
-        exit(0)
-
-    return tree_type
-
-def open_species_tree(active_input_folder, tree_type, full_tree):
-    """
-    Open the species tree based on the tree type (small or large).
-    """
-
-    if tree_type == "small":
-        tree_file = os.path.join(active_input_folder, 'speciesrax', 'species_trees', 'species_tree_quartet_support.newick')
-    else:
-        if full_tree:
-            tree_file = os.path.join(active_input_folder, 'speciesrax', 'final_tree_with_support', 'species_trees', 'species_tree_quartet_support.newick')
-        else:
-            tree_file = os.path.join(active_input_folder, 'final_species_tree.nwk')
-    tree = ete3.Tree(tree_file, format=1)
-    return tree
-
-def one_by_one_support(input, tree_type, output_csv):
-    """
-    For each taxon‐removed tree, compute the RF distance between:
-      - full_tree pruned to all but that taxon
-      - the coalesced tree missing that taxon
-    Normalize by maxRF to get a 0…1 rogueness metric.
-    """
-    # 1) Load the full tree
-    full_tree = open_species_tree(os.path.join(input, 'taxa_sampling', 'full'), tree_type, full_tree=True)
-    results = []
-
-    # 2) Loop over each taxon folder
-    for sub in tqdm(sorted(os.listdir(os.path.join(input, 'taxa_sampling'))), desc="Processing taxa"):
-        subpath = os.path.join(input, 'taxa_sampling', sub)
-        if not os.path.isdir(subpath) or sub == "full":
-            continue  #
-
-        # 3) Load the coalesced tree with that taxon already removed
-        removed_tree = open_species_tree(subpath, tree_type, full_tree=False)
-
-        # 4) Prune that taxon out of a copy of the full tree
-        pruned_full = full_tree.copy()
-        leaves_to_keep = [leaf.name for leaf in pruned_full.get_leaves() if leaf.name != sub]
-        pruned_full.prune(leaves_to_keep, preserve_branch_length=True)
-
-        # 5) Compute Robinson–Foulds distance (unrooted)
-        rf, max_rf, *_ = pruned_full.robinson_foulds(removed_tree, unrooted_trees=True)
-        rogue_score = rf / max_rf if max_rf else 0.0
-
-        results.append((sub, rf, max_rf, rogue_score))
-
-    # 6) Write out CSV
-    with open(output_csv, "w") as out:
-        out.write("taxon,rf_distance,max_rf,rogue_metric\n")
-        for taxon, rf, max_rf, score in results:
-            out.write(f"{taxon},{rf},{max_rf},{score:.4f}\n")
-
-    logging.info(f"All done! Rogue metrics saved to {output_csv}")
-
-    # return results as a dataframe
-    return pd.DataFrame(results, columns=["taxon", "rf_distance", "max_rf", "rogue_metric"]).drop(columns=["rf_distance", "max_rf"])
-
-def set_internal_node_names(tree):
-    """
-    Set internal node names of a phylogenetic tree
-    """
-
-    counter = 1
-    for node in tree.traverse("preorder"):
-        if not node.is_leaf():
-            node.name = f"Clade_{counter}"
-            counter += 1
-    
-    return tree
-
-def clade_connectivity(gene_df, tree):
-    results = []
-
-    # 1) for every internal node...
-    for node in tree.traverse("postorder"):
-        if node.is_leaf():
-            continue
-
-        # 2) get the two sides of the split
-        left_leaves  = {l.name for l in node.get_children()[0].get_leaves()}
-        right_leaves = {l.name for l in node.get_children()[1].get_leaves()}
-        all_leaves   = left_leaves | right_leaves
-
-        # 3) extract the submatrix
-        submat = gene_df.loc[:, list(all_leaves)]
-
-        # 4) find uniting genes
-        left_sum  = submat[list(left_leaves)].sum(axis=1)
-        right_sum = submat[list(right_leaves)].sum(axis=1)
-        uniting   = submat.index[(left_sum > 0) & (right_sum > 0)]
-        n_genes   = len(uniting)
-
-        # 5) find connected species
-        has_uniting = (submat.loc[uniting] == 1).any(axis=0)
-        n_species   = int(has_uniting.sum())
-
-        # 6) save the metrics
-        results.append({
-            "node":       node.name or node.get_leaf_names(),
-            "n_species":  n_species,
-            "n_genes":    n_genes
-        })
-
-    return pd.DataFrame(results)
-
-def extract_species(label):
-    return label.split("_")[0]
-
-def get_clades(species_tree):
-    """
-    Return a list of (node_name, descendant_species_set) for every internal node
-    except those that are trivial (size 1) or the whole tree.
-    """
-    all_sp = {extract_species(l.name) for l in species_tree.get_leaves()}
-    clades = []
-    for node in species_tree.traverse("postorder"):
-        if node.is_leaf():
-            continue
-        desc = {extract_species(l.name) for l in node.get_leaves()}
-        if len(desc) > 1:
-            name = node.name if node.name else f"node_{node.get_distance(species_tree)}"
-            clades.append((name, desc))
-    return clades
-
-def rf_based_gcf(sp_tree, gene_trees_file):
-    # load species tree once
-    clades = get_clades(sp_tree)
-
-    # prepare accumulator
-    rf_vals = {name: [] for name, _ in clades}
-
-    with open(gene_trees_file) as fh:
-        for line in tqdm(fh, desc="Processing gene trees"):
-            newick = line.strip()
-            if not newick:
-                continue
-            gt = ete3.Tree(newick, format=1)
-
-            # bucket leaves by species
-            leaves_by_sp = defaultdict(list)
-            for leaf in gt.get_leaves():
-                leaves_by_sp[extract_species(leaf.name)].append(leaf.name)
-
-            for name, desc_sp in clades:
-                present = desc_sp & set(leaves_by_sp.keys())
-                # need at least two species to compute RF
-                if len(present) < 2:
-                    continue
-
-                # build all “fake” trees: one copy per species
-                combos = product(*(leaves_by_sp[sp] for sp in present))
-                for combo in combos:
-                    # prune a copy of each tree to exactly this set of leaves
-                    gsub = gt.copy()
-                    gsub.prune(combo, preserve_branch_length=False)
-                    for leaf in gsub.get_leaves():
-                        leaf.name = extract_species(leaf.name)
-
-                    ssub = sp_tree.copy()
-                    ssub.prune(present, preserve_branch_length=False)
-
-                    # robinson_foulds returns a tuple of >=2 entries
-                    rf_info = ssub.robinson_foulds(gsub, unrooted_trees=True)
-                    rf, max_rf = rf_info[:2]  # first two are RF distance and max RF
-
-                    # normalize to [0,1]
-                    rf_norm = rf / max_rf if max_rf else 0.0
-                    rf_vals[name].append(rf_norm)
-
-    # compute the mean RF per clade
-    gcf_scores = {}
-    for name, vals in rf_vals.items():
-        if not vals:
-            gcf_scores[name] = float("nan")
-        else:
-            gcf_scores[name] = sum(vals) / len(vals)
-
-    gcf_df = pd.DataFrame.from_dict(gcf_scores, orient='index', columns=['gcf_support'])
-
-    return gcf_df
-
-
-def nhx_to_nexus(newick: str) -> str:
-    """
-    Convert ETE3’s NHX comments [&&NHXkey1=val1:key2=val2]
-    into simple comments [key1=val1,key2=val2] (no ampersand).
-    """
-    def repl(m):
-        body = m.group(1)
-        tags = body.split(":")
-        return "[" + ",".join(tags) + "]"
-
-    # Match [&&NHX … ] with or without space after NHX
-    pattern = re.compile(r"\[\&\&NHX\s*([^\]]+)\]")
-    return pattern.sub(repl, newick)
-
-def annotate_tree(tree, df, rogue_df, taxonomy_df, gcf_df):
-    """
-    Annotate a tree with a dataframe of metrics
-    """
-
-    df.set_index('node', inplace=True)
-    rogue_df = rogue_df.set_index('taxon') if rogue_df is not None else None
-    taxonomy_df = taxonomy_df.set_index('ID')
-
-    for node in tree.traverse("postorder"):
-        if node.is_leaf():
-            row = taxonomy_df.loc[node.name] if node.name in taxonomy_df.index else None
-            if row is not None:
-                node.add_feature('Domain_or_Realm', row['Realm_or_Domain'])
-                node.add_feature('Kingdom', row['Kingdom'])
-                node.add_feature('Phylum', row['Phylum'])
-                node.add_feature('Class', row['Class'])
-                node.add_feature('Order', row['Order'])
-                node.add_feature('Family', row['Family'])
-                node.add_feature('Genus', row['Genus'])
-                node.add_feature('Species', row['Species'])
-            if rogue_df is not None:
-                row = rogue_df.loc[node.name]
-                node.add_feature('rogue_metric', float(row['rogue_metric']))
-            continue
-        if node.name in df.index:
-            row = df.loc[node.name]
-            node.add_feature('species_connecting', int(row['n_species']))
-            node.add_feature('genes_connecting',   int(row['n_genes']))
-            row = gcf_df.loc[node.name]
-            node.add_feature('gcf_support', float(row['gcf_support']))
-        else:
-            # If you want defaults on unnamed or unmatched nodes:
-            node.add_feature('n_species', 0)
-            node.add_feature('n_genes',   0)
-        node.add_feature('quartet_support', float(node.support))
-    
-    newick_str = tree.write(format=1,features=["name", "species_connecting", "genes_connecting", "gcf_support", 'quartet_support', 'rogue_metric', 'Domain_or_Realm', 'Kingdom', 'Phylum', 'Class', 'Order', 'Family', 'Genus', 'Species'], format_root_node=True).strip()
-    
-    nice_newick_str = nhx_to_nexus(newick_str)
-
-    nexus_lines = ["#NEXUS", "Begin trees;", f"   tree annotated = {nice_newick_str};", "End;"]
-    nice_newick_str = "\n".join(nexus_lines) + "\n"
-
-    return nice_newick_str
-
-parser = argparse.ArgumentParser(description='Annotate a species tree with taxonomic + support data.')
-parser.add_argument('--input-folder', type=str, help='Path to the input taxa_sampling folder')
-parser.add_argument('--output-summaries', type=str, help='Path to the output summaries folder')
-parser.add_argument('--output-trees', type=str, help='Path to the output trees folder')
-parser.add_argument('--species', type=str, help='Path to the species list file')
-parser.add_argument('--genes', type=str, help='Path to the gene trees file')
-parser.add_argument('--gene-names', type=str, help='Path to the gene names file')
-parser.add_argument('--taxa-sampling', type=bool, help='Whether there is one-by-one taxon sampling')
-parser.add_argument('--taxonomy', type=str, help='Taxonomy file')
-parser.add_argument('--disjoint', type=str, help='The disjoint set ID')
+# -------------------------------
+# Parse arguments
+# -------------------------------
+parser = argparse.ArgumentParser(description='Annotate a species tree with gene presence/absence and gene support metrics.')
+parser.add_argument('--species-tree', type=str, required=True, help='Path to the species tree file in Newick format.')
+parser.add_argument('--gene-trees', type=str, required=True, help='Path to the gene trees file.')
+parser.add_argument('--gene-names', type=str, required=True, help='Path to the gene names file.')
+parser.add_argument('--genome-list', type=str, required=True, help='Path to the genome/nucleotide list file.')
+parser.add_argument('--output', type=str, required=True, help='Path to the output directory.')
+parser.add_argument('--bad-length', type=float, required=True, help='Branch length value considered bad, to be replaced by median of good lengths.')
 args = parser.parse_args()
 
+# -------------------------------
 # Logging setup
-loglevel = logging.INFO
-logging.basicConfig(level=loglevel, format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
+# -------------------------------
+logging.basicConfig(
+    level=logging.INFO,
+    format='%(asctime)s %(levelname)s: %(message)s',
+    datefmt='%Y/%m/%d %I:%M:%S %p'
+)
+logger = logging.getLogger()
 
-# Determine tree type 
-tree_type = "large"
-os.makedirs(os.path.join(args.output_summaries, args.disjoint), exist_ok=True)
+# -------------------------------
+# Step 1. Build presence/absence matrix
+# -------------------------------
+logger.info("Building gene presence/absence matrix...")
+binary_matrix, all_species = make_matrix(args.gene_trees, args.gene_names, args.genome_list)
 
-# One-by-one taxon sampling
-if args.taxa_sampling:
-    logging.info("Performing one-by-one taxon sampling...")
-    output_csv = os.path.join(args.output_summaries, args.disjoint, 'taxa_sampling_support.csv')
-    rogue_df = one_by_one_support(args.input_folder, tree_type, output_csv)
+# -------------------------------
+# Step 2. Load species tree
+# -------------------------------
+logger.info("Loading species tree...")
+with open(args.species_tree) as f:
+    tree_str = f.read()
+
+# 1. Replace any branch lengths that are NaN
+tree_str = re.sub(r':-?nan', ':0.0', tree_str, flags=re.IGNORECASE)
+
+# 2. Replace node support values that are just -nan between ) and :
+tree_str = re.sub(r'\)\s*-?nan\s*:', '):', tree_str, flags=re.IGNORECASE)
+
+# 3. Replace standalone -nan node labels (not touching branch lengths)
+tree_str = re.sub(r'-?nan(?=[,\)])', '', tree_str, flags=re.IGNORECASE)
+
+# Optional: Trim multiple colons or spaces that might have been left behind
+tree_str = re.sub(r':+', ':', tree_str)
+tree_str = re.sub(r'\s+', '', tree_str)
+
+# 4. Parse safely
+species_tree = ete3.Tree(tree_str)
+#species_tree = ete3.Tree(args.species_tree, format=2)
+
+# Rename internal nodes
+for i, node in enumerate(species_tree.traverse("postorder")):
+    if not node.is_leaf():
+        node.name = f"node_{i}"
+
+# -------------------------------
+# Step 3. Handle bad branch lengths
+# -------------------------------
+logger.info("Replacing bad branch lengths...")
+# Collect all non-bad branch lengths to get median
+all_branch_lengths = [n.dist for n in species_tree.traverse() if n.dist != args.bad_length]
+if len(all_branch_lengths) == 0:
+    logger.warning("No valid branch lengths found! Skipping replacement.")
+    median_length = 0.0
 else:
-    rogue_df = None
+    median_length = np.median(all_branch_lengths)
 
-# Make gene presence/absence matrix
-matrix, nucleotides = make_matrix(args.genes, args.gene_names, args.species)
+changed_nodes = []  # record node names whose branch length changed
 
-# Perform connections sampling
-tree = open_species_tree(os.path.join(args.input_folder, 'taxa_sampling', 'full'), tree_type, full_tree=True)
+for n in species_tree.traverse():
+    if n.dist == args.bad_length:
+        n.dist = median_length
+        n.was_changed = True
+        changed_nodes.append(n.name if n.name else "unnamed_node")
+    elif n.dist == 2 * args.bad_length:
+        n.dist = median_length / 2
+        n.was_changed = True
+        changed_nodes.append(n.name if n.name else "unnamed_node")
+    else:
+        n.was_changed = False
 
-numeric = re.compile(r"^-?\d+(\.\d+)?$")
+total_branches = sum(1 for n in species_tree.traverse() if n.up is not None)
+num_changed = len(changed_nodes)
+pct_changed = (num_changed / total_branches * 100) if total_branches > 0 else 0.0
 
-# Rescue any numeric node.name into support
-for n in tree.traverse("postorder"):
-    if not n.is_leaf() and n.name and numeric.match(n.name):
-        n.support = float(n.name)
-        n.name = None
+logger.info(f"Replaced {num_changed} / {total_branches} bad branch lengths "
+            f"({pct_changed:.2f}% of total) with median: {median_length}")
 
-tree = set_internal_node_names(tree)
+# -------------------------------
+# Step 4. Load gene trees + names
+# -------------------------------
+logger.info("Loading gene trees and mapping names...")
+gene_trees = []
+with open(args.gene_trees) as gt, open(args.gene_names) as gn:
+    for line_tree, line_name in zip(gt, gn):
+        line_tree = line_tree.strip()
+        line_name = line_name.strip()
+        if not line_tree:
+            continue
+        try:
+            tree = ete3.Tree(line_tree)
+            tree.name = line_name
+            gene_trees.append(tree)
+        except:
+            logger.warning(f"Skipping malformed gene tree: {line_name}")
 
-connections_df = clade_connectivity(matrix, tree)
-connections_df.to_csv(os.path.join(args.output_summaries, args.disjoint, 'clade_connectivity.csv'), index=False)
+logger.info(f"Loaded {len(gene_trees)} gene trees.")
 
-gcf_df = rf_based_gcf(tree, args.genes)
-gcf_df.to_csv(os.path.join(args.output_summaries, args.disjoint, 'gcf_support.csv'), index=True)
-    
-#2 Save the annotated tree as a nexus file
-output_tree_file = os.path.join(args.output_trees, args.disjoint, 'annotated_species_tree.nex')
-taxonomy_df = pd.read_csv(args.taxonomy, dtype=str)
-nexus_str = annotate_tree(tree, connections_df, rogue_df, taxonomy_df, gcf_df)
-os.makedirs(os.path.dirname(output_tree_file), exist_ok=True)
-with open(output_tree_file, 'w') as f:
-    f.write(nexus_str)
+# -------------------------------
+# Step 5. Calculate metrics for each node
+# -------------------------------
+logger.info("Calculating node metrics...")
+
+node_stats = []
+
+for node in tqdm(species_tree.traverse("postorder")):
+    if node.is_leaf():
+        continue
+
+    # Get immediate children and descendant species
+    children = node.get_children()
+    if len(children) != 2:
+        continue
+
+    left_species = set(leaf.name for leaf in children[0])
+    right_species = set(leaf.name for leaf in children[1])
+    all_descendants = left_species | right_species
+
+    total_gene_trees = 0
+    connecting_gene_trees = set()
+
+    for gtree in gene_trees:
+        species_in_tree = {leaf.name.split("_")[0] for leaf in gtree.get_leaves()}
+
+        left_has = len(left_species & species_in_tree) > 0
+        right_has = len(right_species & species_in_tree) > 0
+
+        if left_has or right_has:
+            total_gene_trees += 1
+
+        if left_has and right_has:
+            connecting_gene_trees.add(gtree)
+
+    if total_gene_trees > 0:
+        gcf = len(connecting_gene_trees) / total_gene_trees
+    else:
+        gcf = 0
+
+    connectivity = len(connecting_gene_trees)
+
+    # Calculate coverage (species in descendant clade that have any gene from those trees)
+    covered_species = set()
+    for gtree in connecting_gene_trees:
+        for leaf in gtree.get_leaves():
+            sp = leaf.name.split("_")[0]
+            if sp in all_descendants:
+                covered_species.add(sp)
+
+    coverage_count = len(covered_species)
+    coverage_pct = coverage_count / len(all_descendants) if len(all_descendants) > 0 else 0
+
+    # Default support + branch length
+    support = node.support if node.support is not None else np.nan
+    branch_length = node.dist if node.dist is not None else np.nan
+
+    node_stats.append({
+        "node": node.name,
+        "GCF": gcf,
+        "connectivity": connectivity,
+        "coverage_count": coverage_count,
+        "coverage_pct": coverage_pct,
+        "support": support,
+        "branch_length": branch_length
+    })
+
+# -------------------------------
+# Step 6. Output files
+# -------------------------------
+logger.info("Writing outputs...")
+
+os.makedirs(args.output, exist_ok=True)
+
+# 1. Write branch length change report
+report_out = os.path.join(args.output + "_branchlength_report.txt")
+with open(report_out, "w") as rep:
+    rep.write(f"Changed,{num_changed}\n")
+    rep.write(f"Total,{total_branches}\n")
+    rep.write(f"Percentage_Changed,{pct_changed:.2f}\n")
+    for node_name in changed_nodes:
+        rep.write(f"{node_name}\n")
+logger.info(f"Wrote branch length change report: {report_out}")
+
+# 2. Save the updated Newick (branch lengths + support)
+newick_out = os.path.join(args.output + "_species_tree.nwk")
+species_tree.write(outfile=newick_out, format=1)
+logger.info(f"Saved updated Newick tree to: {newick_out}")
+
+# 3. Build annotated Nexus tree
+logger.info("Building annotated Nexus tree with node stats...")
+
+node_info = {row["node"]: row for row in node_stats}
+
+annot_tree = species_tree.copy(method="deepcopy")
+
+for n in annot_tree.traverse():
+    if n.name in node_info:
+        info = node_info[n.name]
+        # Construct label as key=value pairs (floats rounded)
+        label_parts = [
+            f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
+            for k, v in info.items() if k != "node"
+        ]
+        label_str = ",".join(label_parts)
+        n.name = f"{n.name}[{label_str}]"
+
+nexus_out = os.path.join(args.output + "_annotated_species_tree.nexus")
+annot_tree.write(outfile=nexus_out, format=1)
+logger.info(f"Saved fully annotated Nexus tree to: {nexus_out}")
+
+# 4. Node stats CSV (unchanged)
+stats_out = os.path.join(args.output + "_node_supports.csv")
+pd.DataFrame(node_stats).to_csv(stats_out, index=False)
+logger.info(f"Saved node stats to: {stats_out}")
+
+logger.info("Tree output complete.")
+
+# -------------------------------
+# Step 7. Compute RED distances and write RED-scaled tree
+# -------------------------------
+logger.info("Calculating RED (Parks et al.) and exporting RED-scaled tree...")
+
+# Postorder: compute tip_count and sum_to_tips for each node
+tip_count = {}
+sum_to_tips = {}
+
+for n in species_tree.traverse("postorder"):
+    nid = id(n)
+    if n.is_leaf():
+        tip_count[nid] = 1
+        sum_to_tips[nid] = 0.0
+    else:
+        total_tips = 0
+        total_sum = 0.0
+        for ch in n.children:
+            cid = id(ch)
+            bl = ch.dist if ch.dist is not None else 0.0
+            total_tips += tip_count[cid]
+            total_sum += sum_to_tips[cid] + tip_count[cid] * bl
+        tip_count[nid] = total_tips
+        sum_to_tips[nid] = total_sum
+
+# Precompute b = average distance from node to its descendant tips
+avg_to_tips = {}
+for n in species_tree.traverse("preorder"):
+    nid = id(n)
+    c = tip_count[nid]
+    s = sum_to_tips[nid]
+    avg_to_tips[nid] = (s / c) if c > 0 else 0.0
+
+# Assign REDs (root RED = 0); RED(child) = P + (a/(a+b))*(1-P)
+reds = {}
+reds[id(species_tree)] = 0.0
+for p in species_tree.traverse("preorder"):
+    P = reds[id(p)]
+    for ch in p.children:
+        a = ch.dist if ch.dist is not None else 0.0
+        b = avg_to_tips[id(ch)]
+        denom = a + b
+        child_red = P + (a / denom) * (1.0 - P) if denom > 0.0 else P
+        reds[id(ch)] = child_red
+
+# Store RED on nodes (handy for stats table), then build ΔRED-length tree
+for n in species_tree.traverse():
+    n.add_features(RED=reds[id(n)])
+
+# make deep copy for RED-scaled branch lengths
+red_tree = species_tree.copy(method="deepcopy")
+
+# transfer RED attributes by matching node names
+name_to_red = {n.name: n.RED for n in species_tree.traverse() if n.name}
+
+for n in red_tree.traverse("preorder"):
+    if n.up is None:
+        n.dist = 0.0
+    else:
+        parent_RED = name_to_red.get(n.up.name, 0.0)
+        node_RED = name_to_red.get(n.name, parent_RED)
+        delta = node_RED - parent_RED
+        if delta < 0 and abs(delta) < 1e-12:
+            delta = 0.0
+        n.dist = float(delta)
+
+# Save RED-scaled tree (plain Newick). This will be ultrametric (tips align).
+red_tree_out = os.path.join(args.output + "_RED_distance_tree.nwk")
+red_tree.write(outfile=red_tree_out, format=1)
+logger.info(f"Saved RED-scaled tree to: {red_tree_out}")
+
+# (Optional) also add RED to node_stats rows if you want it in the TSV
+for n in species_tree.traverse():
+    for row in node_stats:
+        if row["node"] == n.name:
+            row["RED"] = n.RED
+            break
