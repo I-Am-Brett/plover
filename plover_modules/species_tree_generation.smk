@@ -9,7 +9,7 @@ get_sister_species_py = os.path.join(snakemake_dir, 'species_tree_generation', '
 identify_subclades_py = os.path.join(snakemake_dir, 'species_tree_generation', 'identify_subclades.py')
 prepare_gene_trees_py = os.path.join(snakemake_dir, 'species_tree_generation', 'copy_and_prune_gene_trees.py')
 frankenstein_py = os.path.join(snakemake_dir, 'species_tree_generation', 'combine_subclades.py')
-monophyletic_tester = f'{snakemake_dir}/species_tree_generation/monophyletic_tester.py'
+annotate_tree_py = os.path.join(snakemake_dir, 'species_tree_generation', 'annotate_final_tree.py')
 
 ###############################################################################################
 ###### IDENTIFY DISJOINT SETS (NO SHARED GENES WITH OTHER SETS) AND HOW MANY SPECIES ARE IN EACH SET ######
@@ -35,6 +35,8 @@ checkpoint prepare_genome_list:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 15, 4000),
     log:
         f"{log_dir}/10_species_tree_generation/prepare_genome_list.log"
+    benchmark:
+        f'{output_directory}/benchmarks/10_species_tree_generation/prepare_genome_list.txt'
     threads: 1
     shell:
         """
@@ -46,7 +48,7 @@ checkpoint prepare_genome_list:
 def detect_disjoint_sets(wildcards):
     checkpoint_output = checkpoints.prepare_genome_list.get(**wildcards).output[0]
     #disjoint_sets = expand(f'{done_dir}/11_monophyletic_test/'+'{disjoint_set}.done', disjoint_set = glob_wildcards(os.path.join(checkpoint_output, "set_{disjoint_set}.txt")).disjoint_set)
-    disjoint_sets = expand(f'{done_dir}/12_taxonomy_comparison/'+'{disjoint_set}_test_known_taxonomy.done', disjoint_set = glob_wildcards(os.path.join(checkpoint_output, "set_{disjoint_set}.txt")).disjoint_set)
+    disjoint_sets = expand(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/annotation.done', disjoint_set = glob_wildcards(os.path.join(checkpoint_output, "set_{disjoint_set}.txt")).disjoint_set)
     return [disjoint_set for disjoint_set in disjoint_sets]
 
 checkpoint count_species_per_disjoint_set:
@@ -70,10 +72,8 @@ def detect_species_count(wildcards):
     checkpoint_output = checkpoints.count_species_per_disjoint_set.get(**wildcards).output[0]
     with open(checkpoint_output, 'r') as f:
         species_count = f.read().strip()
-        if int(species_count) >= 1500:
-            return f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/apply_support_values.done'
-        elif int(species_count) >= 4:
-            return f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/speciesrax_only_rooting.done'
+        if int(species_count) >= 4:
+            return f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/only_speciesrax.done'
         else:
             return f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/too_few_species.done'
 
@@ -98,12 +98,6 @@ rule not_enough_species:
         echo "Not enough species in set {wildcards.disjoint_set} to generate a species tree." >> {output_directory}/10_species_tree_generation/{wildcards.disjoint_set}/not_enough_species_for_tree.txt
         """
 
-#####################################################
-##### FRANKENSTEIN TREE GENERATION (OVER 1500 SPECIES) #####
-#####################################################
-
-include: f'{workflow.basedir}/plover_modules/species_tree_generation_submodules/progressive_subtrees.smk'
-
 ################
 ##### FINISH #####
 ################
@@ -119,19 +113,24 @@ rule annotate_final_tree:
     input:
         f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/disjoint_set_species_tree.done'
     output:
-        touch(f'{done_dir}/12_taxonomy_comparison/'+'{disjoint_set}_test_known_taxonomy.done'),
+        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/annotation.done'),
     params:
-        species_tree = f'{output_directory}/11_final_species_trees/set_'+'{disjoint_set}_species_tree.newick',
-        output_tree = f'{output_directory}/11_final_species_trees/set_'+'{disjoint_set}_species_tree_with_known_taxonomy.nexus',
-        output_test_results = f'{output_directory}/12_taxonomy_comparison/'+'{disjoint_set}',
-        known_taxonomy = {taxonomies}
+        species_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/species_trees/species_tree_quartet_support.newick',
+        output_tree_folder = f'{output_directory}/11_final_species_trees',
+        output_tree = f'{output_directory}/11_final_species_trees/'+'{disjoint_set}',
+        gene_trees = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/all_gene_trees.txt',
+        gene_names = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/gene_names.txt',
+        genome_list = f'{output_directory}/10_species_tree_generation/genome_lists/'+'set_{disjoint_set}.txt',
+        bad_length = 0,
     conda:
         "pypy"
     resources:
         runtime = "1d",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
     log:
-        f'{log_dir}/12_taxonomy_comparison/'+'{disjoint_set}_test_known_taxonomy.log',
+        f'{log_dir}/11_annotate_tree/'+'{disjoint_set}_annotate_tree.log',
+    benchmark:
+        f'{output_directory}/benchmarks/11_annotate_tree/'+'{disjoint_set}_annotate_tree.txt'
     shell:
         """
         # Check if the species tree file exists
@@ -139,8 +138,8 @@ rule annotate_final_tree:
             echo "Species tree file {params.species_tree} does not exist. Skipping known taxonomy test." >> {log}
             exit 0
         fi
-        mkdir -p {params.output_test_results}
-        pypy {monophyletic_tester} --species-tree {params.species_tree} --known-taxonomy {params.known_taxonomy} --output-tree {params.output_tree} --output-test-results {params.output_test_results} &> {log}
+        mkdir -p {params.output_tree_folder}
+        pypy {annotate_tree_py} --species-tree {params.species_tree} --output {params.output_tree} --gene-trees {params.gene_trees} --gene-names {params.gene_names} --genome-list {params.genome_list} --bad-length {params.bad_length} &> {log}
         """
 
 rule disjoint_sets_done:

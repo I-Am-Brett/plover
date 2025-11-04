@@ -221,6 +221,8 @@ rule validate_gene_trees:
         f"{snakemake_envs}/ape_R.yml"
     log:
         f'{log_dir}/9_gene_trees_validation.log'
+    benchmark:
+        f'{output_directory}/benchmarks/9_gene_trees_validation.txt'
     shell:
         'Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees >> {log}'
 
@@ -240,6 +242,8 @@ rule compress_gene_trees:
         output_order = f"{output_directory}/9_gene_trees_clean/contree_ids.txt",
         output_gene_locations = f"{output_directory}/9_gene_trees_clean/contree_locations.txt",
         output_gene_tree_folder = f"{output_directory}/9_gene_trees_clean"
+    benchmark:
+        f'{output_directory}/benchmarks/9_compress_gene_trees.txt'
     shell:
         """
         mkdir -p {params.output_gene_tree_folder}

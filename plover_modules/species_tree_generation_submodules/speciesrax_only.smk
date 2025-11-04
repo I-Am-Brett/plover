@@ -54,23 +54,5 @@ rule only_speciesrax_run_speciesrax:
     threads: min(32, max_cpus)
     shell:
         """
-        mpiexec -np {threads} generax --families {params.family_file} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --si-quartet-support --prefix {params.speciesrax_folder} --si-estimate-bl	
+        mpiexec -np {threads} generax --families {params.family_file} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --si-quartet-support --prefix {params.speciesrax_folder} --si-estimate-bl --si-spr-radius 4	
         """ 
-
-rule speciesrax_only_rooting:
-    input:
-        f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/only_speciesrax.done'
-    output:
-        touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/speciesrax_only_rooting.done'),
-    conda:
-        "Plover"
-    log:
-        f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}_speciesrax_only_rooting.log',
-    params:
-        root_output_dir = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/full/rooting',
-        root_species_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/full/speciesrax/species_trees/inferred_species_tree.newick',
-        family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/taxa_sampling_small/full/speciesrax_families.txt',
-    shell:
-        """
-        ### blah blah blah
-        """

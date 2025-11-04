@@ -15,6 +15,8 @@ rule generate_speciesrax_families:
     params:
         gene_trees_directory = f'{output_directory}/8_gene_trees',
         clusters_exploded_directory = f'{output_directory}/5_chosen_shared_genes'
+    benchmark:
+        f'{output_directory}/benchmarks/9_generate_speciesrax_families.txt'
     shell:
         '{generate_speciesrax_families} --gene-trees-directory {params.gene_trees_directory} --clusters-exploded-directory {params.clusters_exploded_directory} > {output.families}'
 
