@@ -339,7 +339,7 @@ def get_threads_chunk(wildcards, input, threshold, default, input_name):
         
 rule all:
     input:
-        f'{done_dir}/12_taxonomy.done'
+        f'{done_dir}/plover.done'
 
 include: f'{workflow.basedir}/plover_modules/setup.smk'
 include: f'{workflow.basedir}/plover_modules/gene_prediction.smk'

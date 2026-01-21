@@ -21,11 +21,11 @@ checkpoint mmseqs2_orthology_cluster:
     log:
         f'{log_dir}/2_shared_genes_detection/mmseqs2.log'
     benchmark:
-        f'{output_directory}/benchmarks/2_homology_detection/mmseqs2_orthology_cluster.txt'
+        f'{benchmarks_dir}/2_homology_detection/mmseqs2_orthology_cluster.txt'
     shell:
         """
         mkdir -p {params.mmseqs2_dir} 
-        mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} tmp --threads {threads} &> {log}
+        mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} /tmp --threads {threads} &> {log}
         """
 
 def determine_if_fast_or_full_homology_detection(wildcards):
@@ -70,7 +70,7 @@ rule plm_cluster_create_db:
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_createdb.log'
     benchmark: 
-        f'{output_directory}/benchmarks/2_shared_genes_detection/plm_cluster_create_db.txt'
+        f'{benchmarks_dir}/2_homology_detection/plm_cluster_create_db.txt'
     shell:
         """
         # Make folders
@@ -105,7 +105,7 @@ rule plm_cluster_create_padded_db:
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_padded_db.log'
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/plm_cluster_create_padded_db.txt'
+        f'{benchmarks_dir}/2_homology_detection/plm_cluster_create_padded_db.txt'
     shell:
         """
         # Make folders
@@ -136,7 +136,7 @@ rule plm_cluster_search:
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_search.log'
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/plm_cluster_search.txt'
+        f'{benchmarks_dir}/2_homology_detection/plm_cluster_search.txt'
     shell:
         """
         # Make folders
@@ -144,9 +144,9 @@ rule plm_cluster_search:
 
         # Run foldseek search
         if [[ {use_gpus} == "True" ]]; then
-            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp --gpu {resources.gpus} >> {log}
+            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db /tmp/prostt5_foldseek --gpu {resources.gpus} >> {log}
         else
-            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db tmp >> {log}
+            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db /tmp/prostt5_foldseek >> {log}
         fi
         echo 'Search done' >> {log}
         """
@@ -171,7 +171,7 @@ rule plm_cluster_conversion:
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_convertalis.log'
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/plm_cluster_conversion.txt'
+        f'{benchmarks_dir}/2_homology_detection/plm_cluster_conversion.txt'
     shell:
         """
         # Run foldseek convertalis
@@ -200,7 +200,7 @@ rule prepare_plm_clusters:
     log:
         f'{log_dir}/2_shared_genes_detection/hmms/prepare_hmm_folders.log'
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/prepare_plm_clusters.txt'
+        f'{benchmarks_dir}/2_homology_detection/prepare_plm_clusters.txt'
     shell:
         """
         python {reformat_clusters} --input {params.plm_clusters} --species {params.species} --starting-clusters {params.starting_clusters} --output-dir {params.output_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} --proteome {params.proteome} &> {log}
@@ -226,7 +226,7 @@ checkpoint evaluate_hmms_to_make:
     log:
         f"{log_dir}/2_shared_genes_detection/hmms/evaluate_hmms_to_make.log"
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/evaluate_hmms_to_make.txt'
+        f'{benchmarks_dir}/2_homology_detection/evaluate_hmms_to_make.txt'
     shell:
         """
         mkdir -p {output.hmm_evaluation_folder}
@@ -255,7 +255,7 @@ rule extract_align_and_hmmbuild:
         mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
         #tr_code = 'tr -d "'" ',
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild_'+'{hmm_chunk}.txt'
+        f'{benchmarks_dir}/2_homology_detection/hmms/'+'extract_align_and_hmmbuild_'+'{hmm_chunk}.txt'
     shell:
         """
         cat {input.chunk_list} | parallel -j1 '
@@ -303,7 +303,7 @@ checkpoint assess_new_hmm_chunks:
     log:
         f"{log_dir}/2_shared_genes_detection/hmms/assess_new_hmm_chunks.log"
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/assess_new_hmm_chunks.txt'
+        f'{benchmarks_dir}/2_homology_detection/assess_new_hmm_chunks.txt'
     shell:
         """
         python {create_chunks} --input {params.hmm_folder} --output {output.hmm_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
@@ -324,7 +324,7 @@ rule concatenate_and_emit_hmms:
     resources:
         runtime = "16h",
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/hmms/'+'concatenate_and_emit_hmms_'+'{new_hmm_chunk}.txt'
+        f'{benchmarks_dir}/2_homology_detection/hmms/'+'concatenate_and_emit_hmms_'+'{new_hmm_chunk}.txt'
     shell:
         """
         cat {input} | parallel -j1 '
@@ -355,7 +355,7 @@ rule hmmsearch:
         runtime = "16h",
     threads: min(4, max_cpus),
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/hmms/'+'hmmsearch_'+'{new_hmm_chunk}.txt'
+        f'{benchmarks_dir}/2_homology_detection/hmms/'+'hmmsearch_'+'{new_hmm_chunk}.txt'
     shell:
         """
         cat {input.chunk_file} | parallel -j1 '
@@ -392,7 +392,7 @@ rule reformat_clusters:
     log:
         f'{log_dir}/2_shared_genes_detection/cluster_reformat.log'
     benchmark:
-        f'{output_directory}/benchmarks/2_shared_genes_detection/cluster_reformat.txt'
+        f'{benchmarks_dir}/2_homology_detection/cluster_reformat.txt'
     shell:
         """
         python {reformat_clusters} --starting-clusters {params.starting_clusters} --output-clusters {params.output_clusters} --output-dir {params.hmms_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} &> {log}

@@ -9,7 +9,7 @@ get_sister_species_py = os.path.join(snakemake_dir, 'species_tree_generation', '
 identify_subclades_py = os.path.join(snakemake_dir, 'species_tree_generation', 'identify_subclades.py')
 prepare_gene_trees_py = os.path.join(snakemake_dir, 'species_tree_generation', 'copy_and_prune_gene_trees.py')
 frankenstein_py = os.path.join(snakemake_dir, 'species_tree_generation', 'combine_subclades.py')
-annotate_tree_py = os.path.join(snakemake_dir, 'species_tree_generation', 'annotate_final_tree.py')
+annotate_tree_py = os.path.join(snakemake_dir, 'species_tree_generation', 'annotate_tree.py')
 
 ###############################################################################################
 ###### IDENTIFY DISJOINT SETS (NO SHARED GENES WITH OTHER SETS) AND HOW MANY SPECIES ARE IN EACH SET ######
@@ -36,7 +36,7 @@ checkpoint prepare_genome_list:
     log:
         f"{log_dir}/10_species_tree_generation/prepare_genome_list.log"
     benchmark:
-        f'{output_directory}/benchmarks/10_species_tree_generation/prepare_genome_list.txt'
+        f'{benchmarks_dir}/10_species_tree_generation/prepare_genome_list.txt'
     threads: 1
     shell:
         """
@@ -130,7 +130,7 @@ rule annotate_final_tree:
     log:
         f'{log_dir}/11_annotate_tree/'+'{disjoint_set}_annotate_tree.log',
     benchmark:
-        f'{output_directory}/benchmarks/11_annotate_tree/'+'{disjoint_set}_annotate_tree.txt'
+        f'{benchmarks_dir}/11_annotate_tree/'+'{disjoint_set}_annotate_tree.txt'
     shell:
         """
         # Check if the species tree file exists
@@ -146,4 +146,4 @@ rule disjoint_sets_done:
     input: 
         detect_disjoint_sets
     output:
-        touch(f'{done_dir}/12_taxonomy.done')
+        touch(f'{done_dir}/plover.done')

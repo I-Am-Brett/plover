@@ -198,10 +198,8 @@ for node in tqdm(species_tree.traverse("postorder")):
 # -------------------------------
 logger.info("Writing outputs...")
 
-os.makedirs(args.output, exist_ok=True)
-
-# 1. Write branch length change report
-report_out = os.path.join(args.output + "_branchlength_report.txt")
+# 1. Branch length change report
+report_out = os.path.join(args.output + "_branch_length_report.txt")
 with open(report_out, "w") as rep:
     rep.write(f"Changed,{num_changed}\n")
     rep.write(f"Total,{total_branches}\n")
@@ -215,27 +213,36 @@ newick_out = os.path.join(args.output + "_species_tree.nwk")
 species_tree.write(outfile=newick_out, format=1)
 logger.info(f"Saved updated Newick tree to: {newick_out}")
 
-# 3. Build annotated Nexus tree
-logger.info("Building annotated Nexus tree with node stats...")
+# 3. Build NHX-annotated tree
+logger.info("Building NHX-annotated tree with node stats...")
 
 node_info = {row["node"]: row for row in node_stats}
 
-annot_tree = species_tree.copy(method="deepcopy")
+# Copy tree before labeling
+nhx_tree = species_tree.copy(method="deepcopy")
 
-for n in annot_tree.traverse():
+for n in nhx_tree.traverse():
     if n.name in node_info:
         info = node_info[n.name]
-        # Construct label as key=value pairs (floats rounded)
-        label_parts = [
-            f"{k}={v:.4f}" if isinstance(v, float) else f"{k}={v}"
-            for k, v in info.items() if k != "node"
-        ]
-        label_str = ",".join(label_parts)
-        n.name = f"{n.name}[{label_str}]"
+        # Attach NHX attributes directly on node
+        nhx_data = {}
+        for k, v in info.items():
+            if k == "node":
+                continue
+            # keep numeric precision short
+            if isinstance(v, float):
+                nhx_data[k] = f"{v:.4f}"
+            else:
+                nhx_data[k] = str(v)
+        # Add attributes so ETE3 writes them as NHX
+        for k, v in nhx_data.items():
+            n.add_feature(k, v)
+        n.features.update(nhx_data)
 
-nexus_out = os.path.join(args.output + "_annotated_species_tree.nexus")
-annot_tree.write(outfile=nexus_out, format=1)
-logger.info(f"Saved fully annotated Nexus tree to: {nexus_out}")
+# Save NHX tree (ETE3 writes it when format=1 with [&&NHX:...] blocks)
+nhx_out = os.path.join(args.output + "_annotated_species_tree.nhx")
+nhx_tree.write(outfile=nhx_out, format=1, features=node_info[next(iter(node_info))].keys())
+logger.info(f"Saved annotated NHX tree to: {nhx_out}")
 
 # 4. Node stats CSV (unchanged)
 stats_out = os.path.join(args.output + "_node_supports.csv")

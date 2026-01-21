@@ -15,8 +15,8 @@ rule align_gene_families:
         f"{snakemake_envs}/famsa.yml" 
     threads: min(2, max_cpus)
     resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 4000, "gene_cluster_reduction_chunk"),
-        runtime = "8h",
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 8000, "gene_cluster_reduction_chunk"),
+        runtime = "48h",
     benchmark:
         f'{benchmarks_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
@@ -68,7 +68,7 @@ rule trim_gene_family_alignments:
         f'{benchmarks_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.txt'
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 4000, "gene_cluster_reduction_chunk"),
-        runtime = "8h"
+        runtime = "48h"
     shell:
         """
         cat {input.gene_cluster_reduction_chunk} | parallel -j1 '
@@ -132,7 +132,7 @@ rule predict_gene_trees:
     threads: lambda wildcards, input: get_threads_chunk(wildcards, input, 0.5, 1, "gene_cluster_reduction_chunk"),
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 54000, 4000, "gene_cluster_reduction_chunk"),
-        runtime = "8h",
+        runtime = "48h",
     benchmark:
         f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
@@ -222,7 +222,7 @@ rule validate_gene_trees:
     log:
         f'{log_dir}/9_gene_trees_validation.log'
     benchmark:
-        f'{output_directory}/benchmarks/9_gene_trees_validation.txt'
+        f'{benchmarks_dir}/9_gene_trees_validation.txt'
     shell:
         'Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees >> {log}'
 
@@ -243,7 +243,7 @@ rule compress_gene_trees:
         output_gene_locations = f"{output_directory}/9_gene_trees_clean/contree_locations.txt",
         output_gene_tree_folder = f"{output_directory}/9_gene_trees_clean"
     benchmark:
-        f'{output_directory}/benchmarks/9_compress_gene_trees.txt'
+        f'{benchmarks_dir}/9_compress_gene_trees.txt'
     shell:
         """
         mkdir -p {params.output_gene_tree_folder}

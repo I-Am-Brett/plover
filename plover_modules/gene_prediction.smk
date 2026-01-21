@@ -16,7 +16,7 @@ checkpoint make_gene_prediction_chunks:
     log:
         f'{log_dir}/0_gene_prediction/make_chunks.log'
     benchmark:
-        f'{output_directory}/benchmarks/0_make_gene_prediction_chunks.txt'
+        f'{benchmarks_dir}/0_make_gene_prediction_chunks.txt'
     shell:
         """
         mkdir -p {params.gene_prediction_folder}
@@ -46,7 +46,7 @@ rule gene_prediction:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',
         orf_finder_location = f'{external_tools}/ORFfinder',
     benchmark:
-        f'{output_directory}/benchmarks/0_gene_prediction/'+'{gene_prediction_chunk}.txt'
+        f'{benchmarks_dir}/0_gene_prediction/'+'{gene_prediction_chunk}.txt'
     shell:
         """
         # Prepare ORF-Finder variables if there's a chance of using ORF-Finder
@@ -147,7 +147,7 @@ rule rename_and_concatenate_proteomes:
     conda:
         f"{snakemake_envs}/general.yml"
     benchmark:
-        f'{output_directory}/benchmarks/1_rename_and_concatenate_proteomes.txt' 
+        f'{benchmarks_dir}/1_rename_and_concatenate_proteomes.txt' 
     shell:
         """
         {rename_proteomes} --proteome-files {params.proteome_path} {hosts_argument} {markers_argument} > {output.fasta} 2> {log}

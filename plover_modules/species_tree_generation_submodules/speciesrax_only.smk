@@ -11,6 +11,8 @@ rule ony_speciesrax_prepare_gene_trees:
         gene_trees_dir = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/genes',
         gene_trees_dir_full = f'{output_directory}/8_gene_trees',
     threads: 1,
+    benchmark:
+        f'{benchmarks_dir}/10_species_tree_generation/'+'{disjoint_set}/only_speciesrax.txt'
     resources:
         runtime = "8h",
     run:
@@ -51,6 +53,8 @@ rule only_speciesrax_run_speciesrax:
     resources:
         runtime = "48h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 500, 32000),
+    benchmark:
+        f'{benchmarks_dir}/10_species_tree_generation/'+'{disjoint_set}/only_speciesrax.txt'
     threads: min(32, max_cpus)
     shell:
         """

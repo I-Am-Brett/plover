@@ -21,7 +21,7 @@ rule reduce_cluster_count_choosing:
         cluster_file = f'{output_directory}/3_final_homolog_clusters.tsv',
         min_genes = min_genes,
     benchmark:
-        f'{output_directory}/benchmarks/4_reduce_gene_families.txt'
+        f'{benchmarks_dir}/4_reduce_gene_families.txt'
     shell:
         """
         pypy {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} {hosts_argument} {markers_argument} 2> {log}
@@ -45,7 +45,7 @@ rule explode_chosen_genes:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f"{output_directory}/1_proteomes.fasta", 16, 4000),
         runtime = "4h",
     benchmark:
-        f'{output_directory}/benchmarks/5_explode_chosen_genes.txt'
+        f'{benchmarks_dir}/5_explode_chosen_genes.txt'
     shell:
         """
         mkdir -p {output.cluster_dir}
@@ -68,7 +68,7 @@ checkpoint make_gene_cluster_reduction_chunks:
     log:
         f'{log_dir}/5_chosen_shared_genes/make_chunks.log'
     benchmark:
-        f'{output_directory}/benchmarks/5_make_gene_cluster_reduction_chunks.txt'
+        f'{benchmarks_dir}/5_make_gene_cluster_reduction_chunks.txt'
     shell:
         """
         mkdir -p {output.gene_cluster_reduction_chunks_folder}
