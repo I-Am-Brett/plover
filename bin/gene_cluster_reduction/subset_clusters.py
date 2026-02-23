@@ -264,9 +264,22 @@ def get_genes(og_matrix, species, min_covers, gene_list):
         all_scores = assess_rows(current_representation, min_covers, r_lim, matching_pairs, iteration_counter, matrix_copy, bretts_sparse_matrix)
         for previous_gene in previous_genes:
             all_scores[previous_gene] = 0 # Remove any genes that have already been chosen
-        if iteration_counter==1:
-            max_scores = np.argpartition(all_scores, -min_covers)[-min_covers:]
-            max_scores = [score for score in max_scores if all_scores[score] > 0]
+        if iteration_counter == 1:
+            all_scores = np.asarray(all_scores)
+
+            # how many genes can we actually pick?
+            k = min(min_covers, all_scores.size)
+
+            # if nothing left with nonzero coverage, you can’t progress
+            if k == 0 or np.max(all_scores) <= 0:
+                logging.warning(
+                    f"Iteration {iteration_counter}: no remaining genes with >0 coverage; "
+                    f"cannot reach min_covers={min_covers} for remaining pairs."
+                )
+                break
+
+            max_scores = np.argpartition(all_scores, -k)[-k:]
+            max_scores = [i for i in max_scores if all_scores[i] > 0]
             chosen_genes.extend(max_scores)
             previous_genes.extend(max_scores)
         else:
