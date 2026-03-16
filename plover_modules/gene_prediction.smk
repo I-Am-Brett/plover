@@ -105,16 +105,20 @@ rule gene_prediction:
 
             # Run selected tool
             if [[ "$active_tool" == "prokka" ]]; then
-                mkdir -p "$prokka_output_dir"
+                if [[ "{organism_group}" == "Viruses" ]]; then
+                    prodigal-gv -i "$input_file" -p single -a "$output_file" &> "$log_file"
+                else
+                    mkdir -p "$prokka_output_dir"
 
-                prokka "$input_file" \
-                    --outdir "$prokka_output_dir/${{basename_file_without_extension}}" \
-                    --force \
-                    --prefix "${{basename_file_without_extension}}" \
-                    --kingdom "{organism_group}" \
-                    &> "$log_file"
+                    prokka "$input_file" \
+                        --outdir "$prokka_output_dir/${{basename_file_without_extension}}" \
+                        --force \
+                        --prefix "${{basename_file_without_extension}}" \
+                        --kingdom "{organism_group}" \
+                        &> "$log_file"
 
-                cp "$prokka_output_dir/${{basename_file_without_extension}}/${{basename_file_without_extension}}.faa" "$output_file"
+                    cp "$prokka_output_dir/${{basename_file_without_extension}}/${{basename_file_without_extension}}.faa" "$output_file"
+                fi
 
             elif [[ "$active_tool" == "orf-finder" ]]; then
                 {params.orf_finder_location} -in "$input_file" -out "$output_file" -outfmt 0 &> "$log_file"
