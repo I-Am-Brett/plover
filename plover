@@ -15,6 +15,7 @@ PROFILE_CMND=""
 CORES=""
 EXTRA_ARGS=""
 OUTPUT_SUMMARY=false
+MAX_RESOURCES_RAW=""
 
 
 # Help function
@@ -31,6 +32,7 @@ function show_help() {
     echo "  --profile <profile_name>     Snakemake profile to use (optional)."
     echo "  --cores <num_cores>          Maximum number of cores to use (optional)."
     echo "  --output-summary             Use a custom output that summarises Plover's progress, over Snakemake's standard output (only in --config mode)."
+    echo "  --max-resources <k=v ...>    Capture mem_mb/runtime caps and pass to submit wrapper via SNAKEMAKE_MQSUB_MAX_RESOURCES."
     echo ""
     echo "Additional Snakemake arguments can be appended after these."
     echo ""
@@ -68,6 +70,18 @@ while [[ "$#" -gt 0 ]]; do
             SETUP_MODE=true ;;
         --profile) PROFILE="$2"; shift ;;
         --cores) CORES="$2"; shift ;;
+        --max-resources)
+            shift
+            if [[ -z "$1" ]]; then
+                echo "Error: --max-resources requires at least one key=value entry."
+                exit 1
+            fi
+            # Gather following NAME=INT tokens until next option
+            while [[ -n "$1" && "$1" != --* ]]; do
+                MAX_RESOURCES_RAW="$MAX_RESOURCES_RAW $1"
+                shift
+            done
+            continue ;;
         *) EXTRA_ARGS="$EXTRA_ARGS $1" ;;
     esac
     shift
@@ -79,6 +93,38 @@ if [[ -z "$CONFIG" && "$SETUP_MODE" = false ]]; then
     exit 1
 fi
 
+# Build max-resource caps for submit wrapper
+MAX_RESOURCES_ENV=""
+if [[ -n "$MAX_RESOURCES_RAW" ]]; then
+    entry_list=$(echo "$MAX_RESOURCES_RAW" | tr "," " ")
+    for entry in $entry_list; do
+        key="${entry%%=*}"
+        value="${entry#*=}"
+        if [[ "$entry" != *=* ]]; then
+            continue
+        fi
+        if [[ "$key" == "mem_mb" || "$key" == "runtime" ]]; then
+            if [[ -z "$MAX_RESOURCES_ENV" ]]; then
+                MAX_RESOURCES_ENV="$key=$value"
+            else
+                MAX_RESOURCES_ENV="$MAX_RESOURCES_ENV,$key=$value"
+            fi
+        fi
+    done
+
+    if [[ -n "$MAX_RESOURCES_ENV" ]]; then
+        echo "Applying submit-wrapper max resource caps via SNAKEMAKE_MQSUB_MAX_RESOURCES=$MAX_RESOURCES_ENV"
+    else
+        echo "Warning: --max-resources provided, but no mem_mb/runtime entries were found for submit-wrapper capping."
+    fi
+fi
+
+# Export so all downstream Snakemake invocations (including eval paths) inherit the cap.
+if [[ -n "$MAX_RESOURCES_ENV" ]]; then
+    export SNAKEMAKE_MQSUB_MAX_RESOURCES="$MAX_RESOURCES_ENV"
+else
+    unset SNAKEMAKE_MQSUB_MAX_RESOURCES || true
+fi
 # Build the profile and cores part
 if [[ -z "$PROFILE" ]]; then
     CORES_CMD="--cores 1"
@@ -115,7 +161,7 @@ if [[ "$OUTPUT_SUMMARY" = true && "$SETUP_MODE" = false ]]; then
 
     # Clear the current log before the next run
     : > "$CURRENT_LOGFILE"
-    
+
     # Start Snakemake and pipe its output
     # Always unlock the working directory before running Snakemake (silent run)
     $SNAKEMAKE_CMD --unlock > /dev/null 2>&1
@@ -131,7 +177,7 @@ if [[ "$OUTPUT_SUMMARY" = true && "$SETUP_MODE" = false ]]; then
 
     # Wait for both processes to finish
     # Wait for Snakemake to exit
-    wait $SNAKEMAKE_PID
+    wait $SNAKE_PID
     EXIT_CODE=$?
     reset
 
