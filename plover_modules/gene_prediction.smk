@@ -106,7 +106,7 @@ rule gene_prediction:
             # Run selected tool
             if [[ "$active_tool" == "prokka" ]]; then
                 if [[ "{organism_group}" == "Viruses" ]]; then
-                    prodigal-gv -i "$input_file" -p single -a "$output_file" &> "$log_file"
+                    prodigal-gv -i "$input_file" -p meta -a "$output_file" &> "$log_file"
                 else
                     mkdir -p "$prokka_output_dir"
 
