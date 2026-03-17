@@ -368,7 +368,7 @@ rule hmmsearch:
             exit 0
         fi
 
-        hmmsearch --cpu {threads} --tblout $hmmsearch_file $concatenated_hmm_file $emitted_seqs
+        hmmsearch --cpu {threads} --domtblout $hmmsearch_file $concatenated_hmm_file $emitted_seqs
         '
         """
 
