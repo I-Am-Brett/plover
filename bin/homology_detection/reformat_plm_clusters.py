@@ -15,6 +15,10 @@ import pandas as pd
 from tqdm import tqdm
 from Bio import SeqIO
 
+MIN_HMM_SEQ_SCORE = 10
+MAX_HMM_SEQ_EVALUE = 1e-6
+MIN_RECIPROCAL_COVERAGE = 0.35
+
 def extract_fasta_subset(proteome_path, gene_ids, output_path):
     with open(proteome_path) as handle:
         records = SeqIO.parse(handle, "fasta")
@@ -72,6 +76,47 @@ def gene_to_species(gene_id):
     if "_" in gene_id:
         return gene_id.split("_", 1)[0]
     return gene_id
+
+def parse_hmmsearch_hit(line):
+    fields = line.strip().split(maxsplit=22)
+    if len(fields) >= 23:
+        try:
+            return {
+                "target": fields[0],
+                "query": fields[3],
+                "seq_E": float(fields[6]),
+                "seq_score": float(fields[7]),
+                "tlen": float(fields[2]),
+                "qlen": float(fields[5]),
+                "hmm_from": float(fields[15]),
+                "hmm_to": float(fields[16]),
+                "ali_from": float(fields[17]),
+                "ali_to": float(fields[18]),
+                "hit_format": "domtblout",
+            }
+        except ValueError:
+            return None
+
+    fields = line.strip().split(maxsplit=18)
+    if len(fields) >= 19:
+        try:
+            return {
+                "target": fields[0],
+                "query": fields[2],
+                "seq_E": float(fields[4]),
+                "seq_score": float(fields[5]),
+                "tlen": None,
+                "qlen": None,
+                "hmm_from": None,
+                "hmm_to": None,
+                "ali_from": None,
+                "ali_to": None,
+                "hit_format": "tblout",
+            }
+        except ValueError:
+            return None
+
+    return None
 
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
@@ -260,28 +305,44 @@ if __name__ == '__main__':
         print(len(final_clusters))
 
         logging.info("Refining merged superclusters via HMM")
-        all_lines = []
+        hmm_rows = []
+        skipped_lines = 0
         for sid, mmseqs2_ids in tqdm(supercluster_map.items(), desc="HMM refinement"):
             hmm_txt = os.path.join(args.output_dir, f"hmms/{sid}/hmmsearch.txt")
             if not os.path.exists(hmm_txt):
                 logging.warning(f"Missing {hmm_txt}, skipping")
                 continue
 
-            # Open the HMM search results, and delete any rows that start with '#'
+            # Parse HMM search results, handling both new domtblout and legacy tblout formats.
             with open(hmm_txt, 'r') as f:
-                lines = f.readlines()
-            for line in lines:
-                if not line.startswith('#'):
-                    # Convert all consecutive whitespace to a single comma
-                    line = ','.join(line.split()) + '\n'
-                    all_lines.append(line)
+                for line in f:
+                    if line.startswith('#') or not line.strip():
+                        continue
+                    row = parse_hmmsearch_hit(line)
+                    if row is None:
+                        skipped_lines += 1
+                        continue
+                    hmm_rows.append(row)
 
-        # Append the following header to the start of the all_lines list: "target,t_accession,query,q_accession,seq_E,seq_score,seq_bias,best_d_E,best_d_score,best_d_bias,exp,reg,clu,ov,env,dom,rep,inc,desc"
-        all_lines.insert(0, "target,t_accession,query,q_accession,seq_E,seq_score,seq_bias,best_d_E,best_d_score,best_d_bias,exp,reg,clu,ov,env,dom,rep,inc,desc\n")
-        with open(args.output_csv, 'w') as f:
-            f.writelines(all_lines)
+        if skipped_lines:
+            logging.warning(f"Skipped {skipped_lines} malformed HMMER output lines.")
 
-        df_hmm = pd.read_csv(args.output_csv)
+        df_hmm = pd.DataFrame(hmm_rows)
+        if df_hmm.empty:
+            logging.warning("No parseable HMMER hits found; retaining only singleton/untouched MMseqs2 clusters.")
+            df_hmm = pd.DataFrame(columns=["target", "query", "seq_E", "seq_score", "hmm_coverage", "seq_coverage", "reciprocal_coverage", "hit_format"])
+        else:
+            for col in ["tlen", "qlen", "hmm_from", "hmm_to", "ali_from", "ali_to"]:
+                df_hmm[col] = pd.to_numeric(df_hmm[col], errors="coerce")
+            df_hmm["hmm_coverage"] = ((df_hmm["hmm_to"] - df_hmm["hmm_from"] + 1.0) / df_hmm["qlen"]).clip(lower=0, upper=1)
+            df_hmm["seq_coverage"] = ((df_hmm["ali_to"] - df_hmm["ali_from"] + 1.0) / df_hmm["tlen"]).clip(lower=0, upper=1)
+            legacy_mask = df_hmm["hit_format"] == "tblout"
+            if legacy_mask.any():
+                logging.warning("Detected legacy tblout hits with no positional fields; assigning coverage=1.0 to preserve backward compatibility.")
+                df_hmm.loc[legacy_mask, ["hmm_coverage", "seq_coverage"]] = 1.0
+            df_hmm["reciprocal_coverage"] = df_hmm[["hmm_coverage", "seq_coverage"]].min(axis=1)
+
+        df_hmm.to_csv(args.output_csv, index=False)
 
         # Remove '-consensus' from the target and query columns
         df_hmm['target'] = df_hmm['target'].str.replace('-consensus$', '', regex=True)
@@ -290,9 +351,10 @@ if __name__ == '__main__':
         # Save all the target and query IDs to a set
         all_ids = set(df_hmm['target']).union(set(df_hmm['query']))
 
-        # Filter the dataframe by score and E-value
-        df_hmm = df_hmm[df_hmm['seq_score'] > 20]
-        df_hmm = df_hmm[df_hmm['seq_E'] < 1e-6]
+        # Filter by score, E-value, and reciprocal coverage (lenient by default).
+        df_hmm = df_hmm[df_hmm['seq_score'] > MIN_HMM_SEQ_SCORE]
+        df_hmm = df_hmm[df_hmm['seq_E'] < MAX_HMM_SEQ_EVALUE]
+        df_hmm = df_hmm[df_hmm['reciprocal_coverage'] >= MIN_RECIPROCAL_COVERAGE]
 
         # Remove any rows where the target and query are the same
         df_hmm = df_hmm[df_hmm['target'] != df_hmm['query']]
