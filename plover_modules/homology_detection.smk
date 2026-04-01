@@ -1,5 +1,10 @@
 reformat_clusters = f'{snakemake_dir}/homology_detection/reformat_plm_clusters.py'
 extract_mmseqs2_cluster = f'{snakemake_dir}/homology_detection/extract_mmseqs2_cluster.py'
+make_supercluster_rep_fastas = f'{snakemake_dir}/homology_detection/make_supercluster_rep_fastas.py'
+prepare_empathi_inputs = f'{snakemake_dir}/homology_detection/prepare_empathi_inputs.py'
+filter_clusters_by_empathi = f'{snakemake_dir}/homology_detection/filter_clusters_by_empathi.py'
+empathi_categories_reference = f'{snakemake_dir}/homology_detection/empathi_categories.csv'
+empathi_models_folder = '/home/n10461116/git/empathi/models'
 
 checkpoint mmseqs2_orthology_cluster:
     input:
@@ -28,8 +33,22 @@ checkpoint mmseqs2_orthology_cluster:
         mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} /tmp --threads {threads} &> {log}
         """
 
-def determine_if_fast_or_full_homology_detection(wildcards):
+def determine_source_cluster_done(wildcards):
     if f"{homology_search}" == "fast":
+        return f'{done_dir}/2_shared_genes_detection/mmseqs2.done'
+    else:
+        return f'{done_dir}/2_shared_genes_detection/full_clustering.done'
+
+def determine_source_cluster_path(wildcards):
+    if f"{homology_search}" == "fast":
+        return f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv'
+    else:
+        return f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv'
+
+def determine_homology_detection_target(wildcards):
+    if exclude_empathi:
+        return f'{done_dir}/3_final_homolog_clusters_empathi.done'
+    elif f"{homology_search}" == "fast":
         return f'{done_dir}/3_final_homolog_clusters_symlink_mmseqs2.done'
     else:
         return f'{done_dir}/3_final_homolog_clusters_symlink_plm.done'
@@ -188,17 +207,17 @@ rule prepare_plm_clusters:
     params:
         starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         plm_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv',
-        output_csv = f'{output_directory}/2_shared_genes_detection/plm/filtered_plm_search.csv',
+        output_csv = f'{output_directory}/2_shared_genes_detection/deepclust/filtered_plm_search.csv',
         species = f'{output_directory}/nucleotide_list.txt',
         analysis_type = "evaluate_plm",
         proteome = f'{output_directory}/1_proteomes.fasta',
-        output_dir = f'{output_directory}/2_shared_genes_detection/hmms',
+        output_dir = f'{output_directory}/2_shared_genes_detection/deepclust',
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 32, 4000),
         runtime = "4h",
     log:
-        f'{log_dir}/2_shared_genes_detection/hmms/prepare_hmm_folders.log'
+        f'{log_dir}/2_shared_genes_detection/deepclust/prepare_superclusters.log'
     benchmark:
         f'{benchmarks_dir}/2_homology_detection/prepare_plm_clusters.txt'
     shell:
@@ -206,12 +225,37 @@ rule prepare_plm_clusters:
         python {reformat_clusters} --input {params.plm_clusters} --species {params.species} --starting-clusters {params.starting_clusters} --output-dir {params.output_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} --proteome {params.proteome} &> {log}
         """
 
-checkpoint evaluate_hmms_to_make:
+rule create_deepclust_supercluster_fastas:
     input:
-        done1 = f"{done_dir}/2_shared_genes_detection/mmseqs2.done",
-        done2 = f"{done_dir}/2_shared_genes_detection/plm_clusters.done"
+        done = f"{done_dir}/2_shared_genes_detection/plm_clusters.done",
+        rep_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta",
     output:
-        hmm_evaluation_folder = directory(f"{output_directory}/2_shared_genes_detection/hmms/chunks/"),
+        done = touch(f"{done_dir}/2_shared_genes_detection/deepclust/supercluster_fastas.done"),
+    conda:
+        "pypy"
+    params:
+        supercluster_map = f"{output_directory}/2_shared_genes_detection/deepclust/supercluster_map.csv",
+        rep_fasta = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta",
+        output_dir = f"{output_directory}/2_shared_genes_detection/deepclust/supercluster_fastas",
+        summary = f"{output_directory}/2_shared_genes_detection/deepclust/supercluster_fastas_summary.csv",
+    threads: 1
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 16, 4000),
+        runtime = "2h",
+    log:
+        f"{log_dir}/2_shared_genes_detection/deepclust/create_supercluster_fastas.log"
+    benchmark:
+        f'{benchmarks_dir}/2_homology_detection/create_deepclust_supercluster_fastas.txt'
+    shell:
+        """
+        python {make_supercluster_rep_fastas} --supercluster-map {params.supercluster_map} --rep-fasta {params.rep_fasta} --output-dir {params.output_dir} --summary {params.summary} &> {log}
+        """
+
+checkpoint evaluate_deepclust_chunks:
+    input:
+        done = f"{done_dir}/2_shared_genes_detection/deepclust/supercluster_fastas.done"
+    output:
+        deepclust_chunks_folder = directory(f"{output_directory}/2_shared_genes_detection/deepclust/chunks/"),
     conda:
         "pypy"
     threads: 1
@@ -219,172 +263,85 @@ checkpoint evaluate_hmms_to_make:
         mem_mb = min(4000, max_mem * 1024),
         runtime = "2h",
     params:
-        proteomes = f"{output_directory}/1_proteomes.fasta",
-        mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
-        plm_clusters = f"{output_directory}/2_shared_genes_detection/hmms/supercluster_map.csv",
-        chunk_type = "hmms1",
+        deepclust_fastas = f"{output_directory}/2_shared_genes_detection/deepclust/supercluster_fastas",
+        chunk_type = "deepclust",
     log:
-        f"{log_dir}/2_shared_genes_detection/hmms/evaluate_hmms_to_make.log"
+        f"{log_dir}/2_shared_genes_detection/deepclust/evaluate_deepclust_chunks.log"
     benchmark:
-        f'{benchmarks_dir}/2_homology_detection/evaluate_hmms_to_make.txt'
+        f'{benchmarks_dir}/2_homology_detection/evaluate_deepclust_chunks.txt'
     shell:
         """
-        mkdir -p {output.hmm_evaluation_folder}
-        python {create_chunks} --input {params.plm_clusters} --proteomes {params.proteomes} --mmseqs2 {params.mmseqs2_clusters} --output {output.hmm_evaluation_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
+        mkdir -p {output.deepclust_chunks_folder}
+        python {create_chunks} --input {params.deepclust_fastas} --output {output.deepclust_chunks_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
         """
 
-def hmm_group_def(wildcards):
-    checkpoint_output = checkpoints.evaluate_hmms_to_make.get(**wildcards).output[0]
-    hmm_chunks = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild/{hmm_chunk}.done', hmm_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmm_chunk}.txt")).hmm_chunk)
-    return [hmm_chunk for hmm_chunk in hmm_chunks]
+def deepclust_chunks_def(wildcards):
+    checkpoint_output = checkpoints.evaluate_deepclust_chunks.get(**wildcards).output[0]
+    deepclust_chunks = expand(
+        f'{done_dir}/2_shared_genes_detection/deepclust/chunks/' + '{deepclust_chunk}/deepclust.done',
+        deepclust_chunk=glob_wildcards(os.path.join(checkpoint_output, "{deepclust_chunk}.txt")).deepclust_chunk
+    )
+    return [chunk for chunk in deepclust_chunks]
 
-rule extract_align_and_hmmbuild:
+rule run_deepclust:
     input:
-        chunk_list = f"{output_directory}/2_shared_genes_detection/hmms/"+"chunks/{hmm_chunk}.txt",
+        chunk_file = f"{output_directory}/2_shared_genes_detection/deepclust/chunks/" + "{deepclust_chunk}.txt",
     output:
-        done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild/{hmm_chunk}.done'),
+        done = touch(f"{done_dir}/2_shared_genes_detection/deepclust/chunks/" + "{deepclust_chunk}/deepclust.done"),
     conda:
-        "pythonhmmer"
-    threads: 1
+        "BrettDiamond"
+    threads: min(4, max_cpus)
     resources:
-        mem_mb = min(64000, max_mem * 1024),
-        runtime = "16h",
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 32, 4000, "chunk_file"),
+        runtime = "24h",
     params:
-        hmmbuild_dir = f"{output_directory}/2_shared_genes_detection/hmms/"+"hmms/",
-        proteomes = f"{output_directory}/1_proteomes.fasta",
-        mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
-        #tr_code = 'tr -d "'" ',
-    benchmark:
-        f'{benchmarks_dir}/2_homology_detection/hmms/'+'extract_align_and_hmmbuild_'+'{hmm_chunk}.txt'
-    shell:
-        """
-        cat {input.chunk_list} | parallel -j1 '
-
-        # file is in a comma-delimitted format (plm_group,mmseqs2_cluster)
-        plm_group=$(basename {{}} | cut -d',' -f1)
-        mmseqs2_cluster=$(basename {{}} | cut -d',' -f2)
-
-        output_file="{params.hmmbuild_dir}${{plm_group}}/hmmbuilds/${{mmseqs2_cluster}}.hmm"
-        output_folder="{params.hmmbuild_dir}${{plm_group}}/hmmbuilds"
-        mkdir -p $output_folder
-
-        # Skip if output file already exists
-        if [[ -s "$output_file" ]]; then
-            exit 0
-        fi
-
-        famsa -t {threads} \
-        <(python {extract_mmseqs2_cluster} --all-clusters {params.mmseqs2_clusters} --mmseqs2-cluster $mmseqs2_cluster --proteomes {params.proteomes}) \
-        /dev/stdout | hmmbuild --cpu {threads} --informat afa -n $mmseqs2_cluster $output_file -
-        '
-        """
-
-rule finish_hmmbuild:
-    input:
-        hmm_group_def,
-    output:
-        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"hmmbuild.done"),
-
-checkpoint assess_new_hmm_chunks:
-    input:
-        done = f"{done_dir}/2_shared_genes_detection/hmms/"+"hmmbuild.done",
-    output:
-        hmm_folder = directory(f"{output_directory}/2_shared_genes_detection/hmms/"+"new_hmm_chunks"),
-        new_chunks_done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"new_hmm_chunks.done"),
-    conda:
-        "pythonhmmer"
-    threads: 1
-    resources:
-        mem_mb = min(4000, max_mem * 1024),
-        runtime = "2h",
-    params:
-        hmm_folder = f"{output_directory}/2_shared_genes_detection/hmms/hmms",
-        chunk_type = "hmms2",
+        results_dir = f"{output_directory}/2_shared_genes_detection/deepclust/results",
     log:
-        f"{log_dir}/2_shared_genes_detection/hmms/assess_new_hmm_chunks.log"
+        f"{log_dir}/2_shared_genes_detection/deepclust/run_deepclust/" + "{deepclust_chunk}.log"
     benchmark:
-        f'{benchmarks_dir}/2_homology_detection/assess_new_hmm_chunks.txt'
+        f'{benchmarks_dir}/2_homology_detection/run_deepclust/' + '{deepclust_chunk}.txt'
     shell:
         """
-        python {create_chunks} --input {params.hmm_folder} --output {output.hmm_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
+        {{
+            mkdir -p {params.results_dir}
+
+            if [[ -s {input.chunk_file} ]]; then
+                cat {input.chunk_file} | parallel -j1 '
+                    supercluster_fasta="{{}}"
+                    supercluster_id=$(basename "$supercluster_fasta" .fasta | sed "s/^supercluster_//")
+                    output_tsv="{params.results_dir}/supercluster_${{supercluster_id}}.tsv"
+
+                    if [[ -s "$output_tsv" ]]; then
+                        exit 0
+                    fi
+
+                    diamond deepclust -d "$supercluster_fasta" -o "$output_tsv" --mutual-cover 30 --threads {threads}
+                '
+            else
+                echo "Empty chunk file: {input.chunk_file}; skipping."
+            fi
+        }} &> {log}
         """
 
-def new_hmm_chunks_def(wildcards):
-    checkpoint_output = checkpoints.assess_new_hmm_chunks.get(**wildcards).output[0]
-    new_hmm_chunks = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'new_hmm_chunks/{new_hmm_chunk}/hmmsearch.done', new_hmm_chunk = glob_wildcards(os.path.join(checkpoint_output, "{new_hmm_chunk}.txt")).new_hmm_chunk)
-    return [new_hmm_chunk for new_hmm_chunk in new_hmm_chunks]
-
-rule concatenate_and_emit_hmms:
+rule finish_deepclust:
     input:
-        f"{output_directory}/2_shared_genes_detection/hmms/"+"new_hmm_chunks/{new_hmm_chunk}.txt",
+        deepclust_chunks_def,
     output:
-        done = touch(f"{done_dir}/2_shared_genes_detection/hmms/new_hmm_chunks/"+"{new_hmm_chunk}/concatenated.done"),
-    conda:
-        "pythonhmmer"
-    resources:
-        runtime = "16h",
-    benchmark:
-        f'{benchmarks_dir}/2_homology_detection/hmms/'+'concatenate_and_emit_hmms_'+'{new_hmm_chunk}.txt'
-    shell:
-        """
-        cat {input} | parallel -j1 '
-        hmm_folder="{{}}/hmmbuilds"
-        concatenated_hmm_file="{{}}/concatenated.txt"
-        emitted_seqs="{{}}/emitted.txt"
-
-        if [[ -s "$emitted_seqs" ]]; then
-            exit 0
-        fi
-
-        find $hmm_folder -name "*.hmm" -type f -print0 | xargs -0 cat >> $concatenated_hmm_file
-        hmmemit -C $concatenated_hmm_file > $emitted_seqs
-        '
-        """
-
-rule hmmsearch:
-    input:
-        done = f"{done_dir}/2_shared_genes_detection/hmms/new_hmm_chunks/"+"{new_hmm_chunk}/concatenated.done",
-        chunk_file = f"{output_directory}/2_shared_genes_detection/hmms/"+"new_hmm_chunks/{new_hmm_chunk}.txt",
-    output:
-        done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'new_hmm_chunks/{new_hmm_chunk}/hmmsearch.done'),
-    conda:
-        "pythonhmmer"
-    resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_chunk_not_direct(wildcards, input, 32, 16000, "chunk_file", "/concatenated.txt"),
-        #get_mem_mb_chunk(wildcards, input, multiplier, default, input_name):
-        runtime = "16h",
-    threads: min(4, max_cpus),
-    benchmark:
-        f'{benchmarks_dir}/2_homology_detection/hmms/'+'hmmsearch_'+'{new_hmm_chunk}.txt'
-    shell:
-        """
-        cat {input.chunk_file} | parallel -j1 '
-
-        concatenated_hmm_file="{{}}/concatenated.txt"
-        emitted_seqs="{{}}/emitted.txt"
-        hmmsearch_file="{{}}/hmmsearch.txt"
-
-        if [[ -s "$hmmsearch_file" ]]; then
-            exit 0
-        fi
-
-        hmmsearch --cpu {threads} --domtblout $hmmsearch_file $concatenated_hmm_file $emitted_seqs
-        '
-        """
+        done = touch(f"{done_dir}/2_shared_genes_detection/deepclust/deepclust.done"),
 
 rule reformat_clusters:
     input:
-        new_hmm_chunks_def
+        f"{done_dir}/2_shared_genes_detection/deepclust/deepclust.done"
     output:
+        output_clusters = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
         done=touch(f'{done_dir}/2_shared_genes_detection/full_clustering.done'),
     conda:
         "pypy"
     params:
         starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
-        hmms_dir = f"{output_directory}/2_shared_genes_detection/hmms/",
-        output_clusters = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
-        output_csv = f'{output_directory}/2_shared_genes_detection/hmms/total_hmmsearch.csv',
-        analysis_type = "evaluate_hmms",
+        deepclust_dir = f"{output_directory}/2_shared_genes_detection/deepclust/",
+        output_csv = f'{output_directory}/2_shared_genes_detection/deepclust/total_deepclust.csv',
+        analysis_type = "evaluate_deepclust",
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 32, 4000),
@@ -395,7 +352,7 @@ rule reformat_clusters:
         f'{benchmarks_dir}/2_homology_detection/cluster_reformat.txt'
     shell:
         """
-        python {reformat_clusters} --starting-clusters {params.starting_clusters} --output-clusters {params.output_clusters} --output-dir {params.hmms_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} &> {log}
+        python {reformat_clusters} --starting-clusters {params.starting_clusters} --output-clusters {output.output_clusters} --output-dir {params.deepclust_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} &> {log}
         """
 
 rule symlink_full:
@@ -413,8 +370,112 @@ rule symlink_full:
         ln -nsf {params.orthology_source} {params.orthology_target}
         """
 
+rule prepare_empathi_exclusion_inputs:
+    input:
+        source_done = determine_source_cluster_done,
+        source_clusters = determine_source_cluster_path,
+        mmseqs2_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
+        rep_fasta = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta',
+        categories_source = empathi_categories_reference,
+    output:
+        filtered_reps_fasta = f'{output_directory}/2_shared_genes_detection/empathi/cluster_reps.fasta',
+        eligible_reps = f'{output_directory}/2_shared_genes_detection/empathi/eligible_reps.tsv',
+        categories_csv = f'{output_directory}/2_shared_genes_detection/empathi/empathi_categories.csv',
+        done = touch(f'{done_dir}/2_shared_genes_detection/empathi/prepare_inputs.done'),
+    conda:
+        "pypy"
+    params:
+        mode = f"{homology_search}",
+    threads: 1
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 16, 4000),
+        runtime = "2h",
+    log:
+        f'{log_dir}/2_shared_genes_detection/empathi/prepare_inputs.log'
+    benchmark:
+        f'{benchmarks_dir}/2_homology_detection/prepare_empathi_exclusion_inputs.txt'
+    shell:
+        """
+        mkdir -p $(dirname {output.filtered_reps_fasta})
+        cp {input.categories_source} {output.categories_csv}
+        python {prepare_empathi_inputs} --mode {params.mode} --rep-fasta {input.rep_fasta} --mmseqs2-clusters {input.mmseqs2_clusters} --source-clusters {input.source_clusters} --output-fasta {output.filtered_reps_fasta} --output-eligible {output.eligible_reps} --max-cluster-size-to-exclude 3 &> {log}
+        """
+
+rule run_empathi:
+    input:
+        done = f'{done_dir}/2_shared_genes_detection/empathi/prepare_inputs.done',
+        filtered_reps_fasta = f'{output_directory}/2_shared_genes_detection/empathi/cluster_reps.fasta',
+    output:
+        predictions = f'{output_directory}/2_shared_genes_detection/empathi/predictions_empathi.csv',
+        done = touch(f'{done_dir}/2_shared_genes_detection/empathi/empathi.done'),
+    conda:
+        "empathi_env"
+    params:
+        output_folder = f'{output_directory}/2_shared_genes_detection/empathi',
+        models_folder = empathi_models_folder,
+    threads: 5
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/empathi/cluster_reps.fasta', 32, 4000),
+        runtime = "24h",
+    log:
+        f'{log_dir}/2_shared_genes_detection/empathi/empathi.log'
+    benchmark:
+        f'{benchmarks_dir}/2_homology_detection/run_empathi.txt'
+    shell:
+        """
+        {{
+            mkdir -p {params.output_folder}
+
+            if [[ -s {input.filtered_reps_fasta} ]]; then
+                empathi {input.filtered_reps_fasta} empathi --models_folder {params.models_folder} --output_folder {params.output_folder} --threads {threads}
+            else
+                echo "No eligible representatives found for EMPATHI. Skipping EMPATHI inference."
+            fi
+
+            if [[ -f {params.output_folder}/empathi/predictions_empathi.csv ]]; then
+                cp {params.output_folder}/empathi/predictions_empathi.csv {output.predictions}
+            elif [[ -f {params.output_folder}/predictions_empathi.csv ]]; then
+                cp {params.output_folder}/predictions_empathi.csv {output.predictions}
+            elif [[ -s {input.filtered_reps_fasta} ]]; then
+                echo "EMPATHI did not produce predictions_empathi.csv" >&2
+                exit 1
+            else
+                printf "sequence_id,Annotation\\n" > {output.predictions}
+            fi
+        }} &> {log}
+        """
+
+rule apply_empathi_exclusion:
+    input:
+        source_done = determine_source_cluster_done,
+        source_clusters = determine_source_cluster_path,
+        mmseqs2_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
+        predictions = f'{output_directory}/2_shared_genes_detection/empathi/predictions_empathi.csv',
+        eligible_reps = f'{output_directory}/2_shared_genes_detection/empathi/eligible_reps.tsv',
+        categories_csv = f'{output_directory}/2_shared_genes_detection/empathi/empathi_categories.csv',
+        empathi_done = f'{done_dir}/2_shared_genes_detection/empathi/empathi.done',
+    output:
+        orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
+        exclusion_report = f'{output_directory}/2_shared_genes_detection/empathi/excluded_reps_report.csv',
+        done = touch(f'{done_dir}/3_final_homolog_clusters_empathi.done'),
+    conda:
+        "pypy"
+    threads: 1
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv', 16, 4000),
+        runtime = "2h",
+    log:
+        f'{log_dir}/2_shared_genes_detection/empathi/apply_exclusion.log'
+    benchmark:
+        f'{benchmarks_dir}/2_homology_detection/apply_empathi_exclusion.txt'
+    shell:
+        """
+        rm -f {output.orthology_target}
+        python {filter_clusters_by_empathi} --source-clusters {input.source_clusters} --mmseqs2-clusters {input.mmseqs2_clusters} --predictions {input.predictions} --categories-csv {input.categories_csv} --eligible-reps {input.eligible_reps} --output-clusters {output.orthology_target} --output-report {output.exclusion_report} --exclude-classifications unknown,lysis,defense_systems,transcriptional_regulator,transferase,tail_fibres,tail_appendage &> {log}
+        """
+
 rule homology_detection_finished:
     input:
-        determine_if_fast_or_full_homology_detection
+        determine_homology_detection_target
     output:
         touch(f'{done_dir}/3_final_homolog_clusters.done')

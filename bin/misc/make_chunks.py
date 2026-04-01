@@ -161,7 +161,7 @@ if __name__ == '__main__':
     parser.add_argument('--input', type=str, required=True, help='Path to the input file/folder')
     parser.add_argument('--output', type=str, required=True, help='Path to the output folder')
     parser.add_argument('--max-chunks', type=int, default=100, help='Maximum number of chunks to create')
-    parser.add_argument('--type', type=str, required=True, choices=['gene_prediction', 'hmms1', 'hmms2', 'gene_cluster_reduction'], help='Type of chunking to perform')
+    parser.add_argument('--type', type=str, required=True, choices=['gene_prediction', 'hmms1', 'hmms2', 'gene_cluster_reduction', 'deepclust'], help='Type of chunking to perform')
     parser.add_argument('--proteomes', type=str, default=None, help='Path to the proteomes file (only required for hmms1 type)')
     parser.add_argument('--mmseqs2', type=str, default=None, help='Path to the mmseqs2 file (only required for hmms1 type)')
     args = parser.parse_args()
@@ -180,6 +180,10 @@ if __name__ == '__main__':
     else:
         input_files = get_input_files(args.input, args.type)
         if len(input_files) == 0:
+            if args.type == 'deepclust':
+                logging.info(f"No input FASTA files found in {args.input}; writing empty chunk directory and exiting.")
+                os.makedirs(args.output, exist_ok=True)
+                exit(0)
             logging.error(f"No input files found in {args.input}")
             exit(1)
     if args.type != 'hmms1' and args.type != 'hmms2':

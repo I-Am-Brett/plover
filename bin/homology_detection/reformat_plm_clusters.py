@@ -155,6 +155,7 @@ if __name__ == '__main__':
             (pl.col("evalue") < 1e-8) &
             (pl.col("bitscore") > 200)
         )
+        os.makedirs(os.path.dirname(args.output_csv), exist_ok=True)
         df.write_csv(args.output_csv)
 
         logging.info("Reading MMseqs2 clusters")
@@ -403,6 +404,121 @@ if __name__ == '__main__':
         with open(args.output_clusters, 'w') as out:
             for i, cluster in enumerate(final_clusters):
                 for gene in cluster:
+                    out.write(f"{i}\t{gene}\n")
+
+    elif args.analysis_type == 'evaluate_deepclust':
+        logging.info("Reading MMseqs2 clusters")
+        df_clusters = pl.read_csv(args.starting_clusters, separator="\t", has_header=False).rename({"column_1": "cluster", "column_2": "gene"})
+        cluster_to_genes = defaultdict(list)
+        for row in df_clusters.iter_rows():
+            cluster_to_genes[row[0]].append(row[1])
+
+        supercluster_map = defaultdict(list)
+        merged_ids = set()
+        super_map_file = os.path.join(args.output_dir, 'supercluster_map.csv')
+        if not os.path.exists(super_map_file):
+            raise FileNotFoundError(f"Missing supercluster map: {super_map_file}")
+
+        with open(super_map_file) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                parts = line.split(',')
+                if len(parts) < 2:
+                    continue
+                sid = parts[0].strip()
+                cid = parts[1].strip()
+                if not sid or not cid:
+                    continue
+                supercluster_map[sid].append(cid)
+                merged_ids.add(cid)
+
+        # Collect deepclust rows for reporting
+        deepclust_rows = []
+
+        final_clusters = []
+        assigned_genes = set()
+
+        # Include MMseqs2 clusters never considered for superclustering
+        untouched = set(cluster_to_genes.keys()) - merged_ids
+        for cid in sorted(untouched):
+            genes = set()
+            for gene in cluster_to_genes.get(cid, []):
+                if gene not in assigned_genes:
+                    genes.add(gene)
+                    assigned_genes.add(gene)
+            if genes:
+                final_clusters.append(genes)
+
+        logging.info("Refining merged superclusters via DeepClust")
+        results_dir = os.path.join(args.output_dir, "results")
+        for sid, mmseqs2_ids in tqdm(supercluster_map.items(), desc="DeepClust refinement"):
+            valid_reps = [cid for cid in mmseqs2_ids if cid in cluster_to_genes]
+            if not valid_reps:
+                continue
+
+            parent = {cid: cid for cid in valid_reps}
+            size = {cid: 1 for cid in valid_reps}
+
+            def find(x):
+                while parent[x] != x:
+                    parent[x] = parent[parent[x]]
+                    x = parent[x]
+                return x
+
+            def union(a, b):
+                ra, rb = find(a), find(b)
+                if ra == rb:
+                    return
+                if size[ra] < size[rb]:
+                    ra, rb = rb, ra
+                parent[rb] = ra
+                size[ra] += size[rb]
+
+            deepclust_tsv = os.path.join(results_dir, f"supercluster_{sid}.tsv")
+            if os.path.exists(deepclust_tsv):
+                with open(deepclust_tsv) as f:
+                    for line in f:
+                        line = line.strip()
+                        if not line or line.startswith('#'):
+                            continue
+                        parts = line.split('\t')
+                        if len(parts) < 2:
+                            continue
+                        query = parts[0].strip()
+                        target = parts[1].strip()
+                        if not query or not target:
+                            continue
+                        deepclust_rows.append({
+                            "supercluster": sid,
+                            "query": query,
+                            "target": target
+                        })
+                        if query in parent and target in parent:
+                            union(query, target)
+            else:
+                logging.warning(f"Missing {deepclust_tsv}. Reps will remain at MMseqs2 level for supercluster {sid}.")
+
+            components = defaultdict(set)
+            for cid in valid_reps:
+                components[find(cid)].add(cid)
+
+            for component in components.values():
+                component_genes = set()
+                for rep in component:
+                    for gene in cluster_to_genes.get(rep, []):
+                        if gene not in assigned_genes:
+                            component_genes.add(gene)
+                            assigned_genes.add(gene)
+                if component_genes:
+                    final_clusters.append(component_genes)
+
+        pd.DataFrame(deepclust_rows, columns=["supercluster", "query", "target"]).to_csv(args.output_csv, index=False)
+
+        with open(args.output_clusters, 'w') as out:
+            for i, cluster in enumerate(final_clusters):
+                for gene in sorted(cluster):
                     out.write(f"{i}\t{gene}\n")
         
         # # Create a folder called 'top_three_clusters' in the output directory
