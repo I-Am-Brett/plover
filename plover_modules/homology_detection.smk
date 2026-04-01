@@ -417,6 +417,7 @@ rule run_empathi:
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/empathi/cluster_reps.fasta', 32, 4000),
         runtime = "24h",
+        gpus = 1 if use_gpus else 0,
     log:
         f'{log_dir}/2_shared_genes_detection/empathi/empathi.log'
     benchmark:
