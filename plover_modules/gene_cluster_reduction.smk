@@ -14,7 +14,7 @@ rule reduce_cluster_count_choosing:
         f'{log_dir}/4_reduce_gene_families.log'
     resources:
         runtime = "8h",
-        mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/3_final_homolog_clusters.tsv', 100, 16000), 
+        mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/3_final_homolog_clusters.tsv', 10000, 16000), 
     threads:
         1
     params:
