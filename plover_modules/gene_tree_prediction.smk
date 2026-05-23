@@ -164,7 +164,7 @@ rule predict_gene_trees:
         mkdir -p "$gene_tree_output_dir"
 
         output_prefix="$gene_tree_output_dir/${{basename_file_without_extension}}"
-        output_file="$output_prefix.contree"
+        output_file="$output_prefix.treefile"
 
         # Skip if output file already exists
         if [[ -s "$output_file" ]]; then
@@ -187,9 +187,9 @@ rule predict_gene_trees:
             fasttree_log_file="$output_prefix.fasttree.log"
             #If the input file is more than 1GB use the -fastest option
             if [[ $bmge_input_file_size -gt 1000000000 ]]; then
-                FastTreeMP -fastest -log $fasttree_log_file $bmge_input_file > $output_prefix.contree
+                FastTreeMP -fastest -log $fasttree_log_file $bmge_input_file > $output_prefix.treefile
             else
-                FastTreeMP -log $fasttree_log_file $bmge_input_file > $output_prefix.contree
+                FastTreeMP -log $fasttree_log_file $bmge_input_file > $output_prefix.treefile
             fi
         elif [[ $gene_tree_strategy == "iqtree" ]]; then
             unique_count=$(python {count_unique_sequences_py} "$bmge_input_file")
