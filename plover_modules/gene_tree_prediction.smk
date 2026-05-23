@@ -247,7 +247,7 @@ rule compress_gene_trees:
     shell:
         """
         mkdir -p {params.output_gene_tree_folder}
-        find {params.gene_tree_folder} -name '*.contree' | sort > {params.output_gene_locations}
+        find {params.gene_tree_folder} -name '*.treefile' | sort > {params.output_gene_locations}
         while read path; do
             echo $(basename $path) >> {params.output_order}
             head -n 1 $path >> {params.output_trees}

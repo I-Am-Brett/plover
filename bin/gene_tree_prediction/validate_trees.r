@@ -12,7 +12,7 @@ args <- parser$parse_args()
 if (args$justOne) {
     trees <- c(args$tree_files)
 } else {
-    trees <- list.files(path = args$tree_files, pattern = "*.contree", full.names = TRUE, recursive = TRUE)
+    trees <- list.files(path = args$tree_files, pattern = "*.treefile", full.names = TRUE, recursive = TRUE)
 }
 # trees <- list.files(path = args$tree_files, pattern = "*.contree.pruned", full.names = TRUE, recursive = TRUE)
 # print(trees)
