@@ -41,7 +41,7 @@ def make_matrix(gene_trees, gene_names, nucleotide_list):
     with open(gene_trees, 'r') as f:
         for i, line in enumerate(tqdm(f, desc="Building binary matrix", total=len(gene_tree_names))):
             gene_tree = line.strip()
-            tree = Tree(gene_tree)
+            tree = Tree(gene_tree, format=1)
             species_in_tree = set(leaf.name.split('_')[0] for leaf in tree.get_leaves())
             species_in_tree_indices = [species_to_idx[sp] for sp in species_in_tree if sp in species_to_idx]
             binary_matrix[i, species_in_tree_indices] = True

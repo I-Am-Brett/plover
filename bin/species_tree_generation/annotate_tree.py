@@ -118,7 +118,7 @@ with open(args.gene_trees) as gt, open(args.gene_names) as gn:
         if not line_tree:
             continue
         try:
-            tree = ete3.Tree(line_tree)
+            tree = ete3.Tree(line_tree, format=1)
             tree.name = line_name
             gene_trees.append(tree)
         except:

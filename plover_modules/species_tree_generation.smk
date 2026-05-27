@@ -32,7 +32,7 @@ checkpoint prepare_genome_list:
         "pypy"
     resources:
         runtime = "8h",
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 15, 4000),
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 150, 4000),
     log:
         f"{log_dir}/10_species_tree_generation/prepare_genome_list.log"
     benchmark:

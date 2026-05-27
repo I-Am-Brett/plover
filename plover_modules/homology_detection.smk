@@ -394,13 +394,13 @@ rule reformat_clusters:
     input:
         new_hmm_chunks_def
     output:
+        output_clusters = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
         done=touch(f'{done_dir}/2_shared_genes_detection/full_clustering.done'),
     conda:
         "pypy"
     params:
         starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         hmms_dir = f"{output_directory}/2_shared_genes_detection/hmms/",
-        output_clusters = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
         output_csv = f'{output_directory}/2_shared_genes_detection/hmms/total_hmmsearch.csv',
         analysis_type = "evaluate_hmms",
     threads: 1,
@@ -413,7 +413,7 @@ rule reformat_clusters:
         f'{benchmarks_dir}/2_homology_detection/cluster_reformat.txt'
     shell:
         """
-        python {reformat_clusters} --starting-clusters {params.starting_clusters} --output-clusters {params.output_clusters} --output-dir {params.hmms_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} &> {log}
+        python {reformat_clusters} --starting-clusters {params.starting_clusters} --output-clusters {output.output_clusters} --output-dir {params.hmms_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} &> {log}
         """
 
 rule symlink_full:
