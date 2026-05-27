@@ -197,7 +197,7 @@ rule predict_gene_trees:
             if [[ "$unique_count" -le 4 ]]; then
                 iqtree -st AA -s "$bmge_input_file" -keep-ident -nt AUTO -m LG+G -bb 1000 -nm 1000 -alrt 1000 -pre "$output_prefix" -safe -wbt
             else
-                iqtree -st AA -s "$bmge_input_file" -nt AUTO -bb 1000 -nm 1000 -alrt 1000 -pre "$output_prefix" -safe -wbt
+                iqtree -st AA -s "$bmge_input_file" -nt AUTO --mrate E,I,R,I+R -bb 1000 -nm 1000 -alrt 1000 -pre "$output_prefix" -safe -wbt
             fi
         fi
         '
