@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+title: "Plover: scalable inference of viral species trees using the coalescent method of phylogeny"
+message: "If you use Plover in your research, please cite it."
+type: software
+version: 0.1.0
+license: GPL-3.0-or-later
+repository-code: "https://github.com/wwood/plover"
+abstract: >-
+  Plover infers species trees from genome sequences. It predicts genes, clusters them into
+  gene families using a three-step search (amino acid sequence similarity, tertiary protein
+  structure similarity, then HMM profile similarity), aligns and trims each family, builds
+  a gene tree per family, and reconciles those gene trees into a species tree with
+  SpeciesRax.
+keywords:
+  - phylogenetics
+  - species tree
+  - virus
+  - bacteriophage
+  - gene tree reconciliation
+  - snakemake
+authors:
+  - given-names: Brett
+    family-names: Babec
+    email: brettbabec@gmail.com
+  - given-names: Ben
+    family-names: Woodcroft

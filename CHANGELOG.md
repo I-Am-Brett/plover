@@ -1,0 +1,76 @@
+# Changelog
+
+All notable changes to Plover are recorded here.
+
+This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [Unreleased]
+
+## [0.1.0]
+
+First release intended for use outside its original machine. The bulk of this work was
+making Plover installable and runnable by someone other than its author.
+
+### Added
+
+- GPL-3.0 licence.
+- Pipeline diagram and a rewritten README: installation, a worked minimal config, full
+  required/optional option tables with defaults, an outputs map, cluster guidance and
+  troubleshooting.
+- `plover_env.yml`, pinning Snakemake to `>=7.30,<8`. The `plover` wrapper now checks the
+  Snakemake version at startup and refuses to run outside that range.
+- Four example Snakemake profiles: `profiles/local/`, `profiles/mqsub/` (PBS via the
+  mqsub wrapper, what Plover is developed against), `profiles/pbs/` (plain `qsub`) and
+  `profiles/slurm/`. The `pbs` and `slurm` profiles are written from Plover's resource
+  contract but have not been validated against a live scheduler.
+- A README section spelling out what cluster submission needs: the `plover` environment on
+  the submit node *and* inside every job (hence `qsub -V`), the scheduler's own commands,
+  `mamba` for the per-rule solves, and the `hpc_scripts` tools that only `profiles/mqsub/`
+  requires.
+- `mpi_launcher` config option (default `mpiexec -np`) so the SpeciesRax MPI launcher can
+  be changed to `srun -n` or removed entirely.
+- Bundled test case: 19 Riboviria genomes in `tests/data/riboviria/`, full ICTV lineages in
+  `tests/data/riboviria_taxonomy.tsv`, and a runnable `tests/riboviria_test.yaml`. It is a
+  positive control — Atkinsviridae and Fiersviridae should each be monophyletic with
+  `BK014065` as the outgroup.
+- Environment files for every workflow step. Previously most rules named a conda
+  environment that existed only on the author's machine.
+- `plover --version`, `CITATION.cff`, this changelog, and a CI dry-run check.
+
+### Changed
+
+- Gene prediction is now driven by `organism_group` alone: `prodigal-gv` for viruses,
+  `prokka` otherwise.
+- Plover's own Python scripts run under CPython 3.11 rather than PyPy 3.9. The PyPy
+  environment carried its scientific stack as pip installs, which could not be reproduced
+  portably.
+- Gene trees are made binary by `bin/gene_tree_prediction/make_trees_binary.py` (ete3)
+  instead of an R script using ape's `multi2di`. R is no longer a dependency at all. A
+  trifurcating root is still left alone, matching ape's `is.binary()`, so unrooted trees
+  are not silently rooted.
+- `runtime` resources are whole minutes rather than strings like `"8h"`, which only
+  converted on some Snakemake versions.
+- The `gpus` resource is now `gpu`, matching Snakemake's naming.
+- All environment files use version-level pins instead of exact build strings, and no
+  longer reference the Anaconda `defaults` channel.
+
+### Fixed
+
+- `--dry-run` aborted before listing any jobs. The memory- and thread-sizing helpers called
+  `os.path.getsize` on files that do not exist during a dry run; they now fall back to
+  their defaults.
+- `min_genes: all` was accepted by the config validator and then rejected by argparse.
+  It now works, and non-positive values are rejected rather than silently accepted.
+- Outgroup validation compared the outgroup against input *file paths*, so the documented
+  organism-name form could never match.
+
+### Removed
+
+- The divide-and-conquer species tree path, which was unreachable — nothing included it.
+  Plover does default SpeciesRax only.
+- The rooting step, which shelled out to a file that was never committed.
+- EMPATHI integration, DISCO and LRM tooling, `simulations/`, and the `hosts`, `markers`
+  and `gene_prediction_tool` config options.
+- ORFfinder, including its setup download.
+- 18 `bin/` scripts no rule invoked, 10 unused environment files, and the `configs/`
+  directory of run configs pointing at the author's filesystem.
