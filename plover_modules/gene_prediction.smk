@@ -32,7 +32,6 @@ def detect_gene_prediction_chunks(wildcards):
 rule gene_prediction:
     input:
         gene_prediction_chunk = f"{output_directory}/0_gene_prediction/chunks/" + "chunk_{gene_prediction_chunk}.txt",
-        orf_finder_present = f'{external_tools}/done/orf_finder.done',
     output:
         done=touch(f"{done_dir}/0_gene_prediction/gene_predictions/gene_prediction_"+"{gene_prediction_chunk}.done"),
     conda:
@@ -45,17 +44,10 @@ rule gene_prediction:
         directory(f'{log_dir}/0_gene_prediction/gene_prediction_'+'{gene_prediction_chunk}')
     params:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',
-        orf_finder_location = f'{external_tools}/ORFfinder',
     benchmark:
         f'{benchmarks_dir}/0_gene_prediction/'+'{gene_prediction_chunk}.txt'
     shell:
         """
-        # Prepare ORF-Finder variables if there's a chance of using ORF-Finder
-        if [[ "{gene_prediction_tool}" == "orf-finder" || "{gene_prediction_tool}" == "auto" ]]; then
-            export LD_LIBRARY_PATH=$HOME/local/lib:${{LD_LIBRARY_PATH:-}}
-            export PATH=$HOME/local/bin:${{PATH:-}}
-        fi
-
         mkdir -p {log}
 
         # Empty (padded) chunk: nothing to do, mark done and exit.
@@ -97,40 +89,20 @@ rule gene_prediction:
                 exit 0
             fi
 
-            # Tool selection
-            if [[ "{gene_prediction_tool}" == "auto" ]]; then
-                file_size=$(stat -c %s "$input_file")
-                if [[ "$file_size" -gt 10000 ]]; then
-                    active_tool="prokka"
-                else
-                    active_tool="orf-finder"
-                fi
+            # Predict genes: prodigal-gv for viruses, prokka otherwise
+            if [[ "{organism_group}" == "Viruses" ]]; then
+                prodigal-gv -i "$input_file" -p meta -a "$output_file" &> "$log_file"
             else
-                active_tool="{gene_prediction_tool}"
-            fi
+                mkdir -p "$prokka_output_dir"
 
-            # Run selected tool
-            if [[ "$active_tool" == "prokka" ]]; then
-                if [[ "{organism_group}" == "Viruses" ]]; then
-                    prodigal-gv -i "$input_file" -p meta -a "$output_file" &> "$log_file"
-                else
-                    mkdir -p "$prokka_output_dir"
+                prokka "$input_file" \
+                    --outdir "$prokka_output_dir/${{basename_file_without_extension}}" \
+                    --force \
+                    --prefix "${{basename_file_without_extension}}" \
+                    --kingdom "{organism_group}" \
+                    &> "$log_file"
 
-                    prokka "$input_file" \
-                        --outdir "$prokka_output_dir/${{basename_file_without_extension}}" \
-                        --force \
-                        --prefix "${{basename_file_without_extension}}" \
-                        --kingdom "{organism_group}" \
-                        &> "$log_file"
-
-                    cp "$prokka_output_dir/${{basename_file_without_extension}}/${{basename_file_without_extension}}.faa" "$output_file"
-                fi
-
-            elif [[ "$active_tool" == "orf-finder" ]]; then
-                {params.orf_finder_location} -in "$input_file" -out "$output_file" -outfmt 0 &> "$log_file"
-            else
-                echo "Unknown tool $active_tool" >> "$log_file"
-                exit 1
+                cp "$prokka_output_dir/${{basename_file_without_extension}}/${{basename_file_without_extension}}.faa" "$output_file"
             fi
         '
         """
@@ -160,5 +132,5 @@ rule rename_and_concatenate_proteomes:
         f'{benchmarks_dir}/1_rename_and_concatenate_proteomes.txt' 
     shell:
         """
-        {rename_proteomes} --proteome-files {params.proteome_path} {hosts_argument} {markers_argument} > {output.fasta} 2> {log}
+        {rename_proteomes} --proteome-files {params.proteome_path} > {output.fasta} 2> {log}
         """

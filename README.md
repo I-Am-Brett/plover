@@ -31,7 +31,7 @@ Plover is free software under the [GNU General Public License v3.0](LICENSE).
 | Step | Stage | Tools |
 | ---- | ----- | ----- |
 | 1 | **Input** — nucleotide genome files | `.fna` |
-| 2 | **Gene prediction** — find protein-coding genes in each genome | Prokka / ORFfinder |
+| 2 | **Gene prediction** — find protein-coding genes in each genome | Prodigal-gv (viruses) / Prokka (bacteria, plasmids) |
 | 3 | **Gene clustering** — group genes into families, in three passes: amino acid sequence similarity, then tertiary protein structure similarity, then HMM profile similarity | MMseqs2 → Foldseek + ProstT5 → HMMER3 |
 | 4 | **Gene alignment** — align each gene family and trim poorly aligned regions | FAMSA2 + BMGE |
 | 5 | **Gene tree inference** — build a phylogeny for each gene family | IQ-TREE / FastTree |
@@ -66,12 +66,8 @@ cd plover
 ./plover --setup
 ```
 
-This downloads the two tools that don't come from conda:
-
-- **ORFfinder** from NCBI (~25 MB)
-- **ProstT5 weights** via Foldseek (several GB — check you have the disk space)
-
-Both land in `external_tools/`. You only need to do this once per clone.
+This downloads the **ProstT5 weights** via Foldseek (several GB — check you have the disk
+space) into `external_tools/`. You only need to do this once per clone.
 
 Setup also builds the conda environments into `conda_envs/` inside the Plover directory.
 The first run takes a while; after that they are reused.
@@ -106,9 +102,7 @@ Add `--output-summary` for a live progress dashboard instead of raw Snakemake ou
 /path/to/plover/plover --config my_config.yaml --cores 8 --output-summary
 ```
 
-> **Note:** Plover takes **nucleotide** genomes and predicts genes itself. The `.faa`
-> protein files under `tests/data/` are left over from an earlier interface and are not
-> currently usable as input.
+> **Note:** Plover takes **nucleotide** genomes and predicts genes from them itself.
 
 ---
 
@@ -130,7 +124,6 @@ genome list is one file per line, each prefixed with `- `.
 
 | Option | Values | Default | Description |
 | ------ | ------ | ------- | ----------- |
-| `gene_prediction_tool` | `prokka`, `orf-finder`, `auto` | `prokka` | Which tool predicts genes. `auto` picks ORFfinder for genomes under ~10 kb and Prokka for the rest. |
 | `gene_tree_tool` | `iqtree`, `fasttree`, `auto` | `iqtree` | Which tool builds gene trees. `auto` picks FastTree for alignments over ~0.5 MB and IQ-TREE for the rest. |
 | `homology_search` | `full`, `fast` | `full` | `full` runs all three clustering passes. `fast` runs MMseqs2 only. **Cannot be changed between runs on the same output directory.** |
 | `multi_copy_genes` | `true`, `false` | `true` | Whether to keep gene families where a species has more than one copy. Families with excessive multi-copy rates are filtered out either way. |
@@ -139,8 +132,6 @@ genome list is one file per line, each prefixed with `- `.
 | `max_chunks` | positive integer | `100` | How many parallel jobs to split each chunked step into. Values above 4000 will warn — very high values slow the DAG build and can bottleneck cluster submission. |
 | `max_cpus` | positive integer | `32` | Ceiling on threads any single rule will request. |
 | `max_mem` | positive integer (GB) | `1000` | Ceiling on memory any single rule will request. |
-| `hosts` | list of paths | none | Genomes to treat as hosts. Gene families found *only* in these genomes are dropped, so host genes don't end up driving the tree. |
-| `markers` | list of paths | none | Genomes to exclude from the gene-selection matrix, so they don't influence which gene families get chosen. |
 
 ### Outgroup names
 
@@ -180,15 +171,6 @@ There is no universally right answer — it depends on your organisms.
 
 IQ-TREE is more accurate and is the default. FastTree is much faster and is the better
 choice for large datasets (>2000 species with well-conserved genes).
-
-### `gene_prediction_tool`
-
-Prokka is the default and works well in most cases.
-
-ORFfinder is better for **RNA viruses**, or any virus that transcribes a small number of
-polyproteins which are then cleaved into smaller proteins. Prokka tends to predict just
-the polyprotein, which is hard to compare against other viruses, whereas ORFfinder finds
-many more short sequences to detect homology with.
 
 ### `multi_copy_genes`
 
@@ -275,8 +257,7 @@ Then run normally again.
 clustering results are not compatible. Either revert the setting or start in a fresh
 `output_directory`.
 
-Changing `gene_prediction_tool`, `multi_copy_genes`, `organism_group` or `outgroup`
-mid-run produces a warning rather than an error, but the results will be a mixture of both
+Changing `gene_tree_tool`, `multi_copy_genes`, `organism_group` or `outgroup` mid-run produces a warning rather than an error, but the results will be a mixture of both
 settings. Starting fresh is safer.
 
 ---

@@ -39,26 +39,6 @@ else:
     raise ValueError("max_mem must be a positive integer")
     exit(1)
 
-# hosts
-if os.path.exists(os.path.join(output_directory, 'hosts.txt')):
-    with open(os.path.join(output_directory, 'hosts.txt'), 'r') as f:
-        hosts = [line.strip() for line in f]
-else:
-    hosts = config.get('hosts', '')
-    with open(os.path.join(output_directory, 'hosts.txt'), 'w') as f:
-        for item in hosts:
-            f.write("%s\n" % item)
-
-# markers
-if os.path.exists(os.path.join(output_directory, 'markers.txt')):
-    with open(os.path.join(output_directory, 'markers.txt'), 'r') as f:
-        markers = [line.strip() for line in f]
-else:
-    markers = config.get('markers', '')
-    with open(os.path.join(output_directory, 'markers.txt'), 'w') as f:
-        for item in markers:
-            f.write("%s\n" % item)
-
 # min_genes
 min_genes = config['min_genes']
 if isinstance(min_genes, int):
@@ -77,12 +57,6 @@ else:
 gene_tree_tool = config.get('gene_tree_tool', 'iqtree')
 if gene_tree_tool not in ['fasttree','iqtree',"auto"]:
     raise ValueError("gene_tree_tool must be 'fasttree' or 'iqtree'")
-    exit(1)
-
-# gene_prediction_tool
-gene_prediction_tool = config.get('gene_prediction_tool', 'prokka')
-if gene_prediction_tool not in ['prokka', 'orf-finder', 'auto']:
-    raise ValueError("gene_prediction_tool must be 'prokka', 'orf-finder' or 'auto'")
     exit(1)
 
 # homology_search
@@ -163,13 +137,6 @@ if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt'
                         f"`gene_tree_tool` has changed from '{stored}' to '{gene_tree_tool}'. "
                         "Please verify that this is intended."
                     )
-            elif line.startswith("gene_prediction_tool:"):
-                stored = line.split(":")[1].strip()
-                if stored != gene_prediction_tool:
-                    warnings.warn(
-                        f"`gene_prediction_tool` has changed from '{stored}' to '{gene_prediction_tool}'. "
-                        "Please verify that this is intended."
-                    )
             elif line.startswith("homology_search:"):
                 stored = line.split(":")[1].strip()
                 if stored != homology_search:
@@ -205,29 +172,15 @@ else:
         f.write(f"nucleotides: {os.path.join(output_directory, 'nucleotide_list.txt')}\n")
         f.write(f"min_genes: {min_genes}\n")
         f.write(f"gene_tree_tool: {gene_tree_tool}\n")
-        f.write(f"gene_prediction_tool: {gene_prediction_tool}\n")
         f.write(f"homology_search: {homology_search}\n")
         f.write(f"multi_copy_genes: {multi_copy_genes}\n")
         f.write(f"organism_group: {organism_group}\n")
         f.write(f"outgroup: {outgroup}\n")
-        f.write(f"hosts: {os.path.join(output_directory, 'hosts.txt')}\n")
-        f.write(f"markers: {os.path.join(output_directory, 'markers.txt')}\n")
-
-if len(hosts) == 0:
-    hosts_argument = ""
-else:
-    hosts_argument = f"--hosts {os.path.join(output_directory, 'hosts.txt')}"
-
-if len(markers) == 0:
-    markers_argument = ""
-else:
-    markers_argument = f"--markers {os.path.join(output_directory, 'markers.txt')}"
 
  # Print the config variables
 print("\n─────────────────")
 print("Config variables")
 print("─────────────────\n")
-print(f"gene_prediction_tool : {gene_prediction_tool}")
 print(f"gene_tree_tool       : {gene_tree_tool}")
 print(f"gpus                 : {use_gpus}")
 print(f"homology_search      : {homology_search}")

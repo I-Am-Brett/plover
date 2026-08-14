@@ -13,22 +13,9 @@ if standalone:
 
 rule all_setup:
     input:
-        f'{external_tools}/done/orf_finder.done',
         f'{external_tools}/done/prostt5.done',
     output:
         touch(f'{external_tools}/done/setup.done'),
-
-rule setup_orffinder:
-    output:
-        touch(f'{external_tools}/done/orf_finder.done'),
-        f"{external_tools}/ORFfinder",
-    shell:
-        """
-        mkdir -p {external_tools}
-        wget -O {external_tools}/ORFfinder.gz https://ftp.ncbi.nlm.nih.gov/genomes/TOOLS/ORFfinder/linux-i64/ORFfinder.gz
-        gunzip {external_tools}/ORFfinder.gz
-        chmod +x {external_tools}/ORFfinder
-        """
 
 rule prostt5_download:
     output:

@@ -57,19 +57,6 @@ def readfq(fp): # this is a generator function
                 yield name, seq, None # yield a fasta record instead
                 break
 
-def parse_hosts(hosts_file):
-    """Read hosts.txt lines like /path/to/{host}.faa and return a set of host species names."""
-    hosts = set()
-    with open(hosts_file) as f:
-        for line in f:
-            s = line.strip()
-            if not s:
-                continue
-            base = os.path.basename(s)           # {host}.faa
-            name, ext = os.path.splitext(base)   # {host}, .faa
-            if name:
-                hosts.add(name)
-    return hosts
 
 def gene_to_species(gene_id):
     """Extract species from {species}_{gene}. If no underscore, return full id."""
@@ -128,18 +115,12 @@ if __name__ == '__main__':
     parent_parser.add_argument('--output-clusters', help='output clusters file', required=False)
     parent_parser.add_argument('--analysis-type', type=str, required=True, help='What type of analysis to perform')
     parent_parser.add_argument('--proteome', type=str, help='Full proteome fasta file', required=False)
-    parent_parser.add_argument('--hosts', type=str, help='Hosts file', required=False)
     args = parent_parser.parse_args()
 
     logging.basicConfig(level="INFO", format='%(asctime)s %(levelname)s: %(message)s', datefmt='%Y/%m/%d %I:%M:%S %p')
 
     if args.analysis_type == 'evaluate_plm':
 
-        # read hosts (may be None)
-        hosts_set = set()
-        if args.hosts:
-            hosts_set = parse_hosts(args.hosts)
-            logging.info(f"Loaded {len(hosts_set)} hosts")
 
         logging.info("Reading PLM cluster links")
         df = pl.read_csv(args.input, separator="\t", has_header=False)
@@ -212,7 +193,6 @@ if __name__ == '__main__':
         #             species_in_sc.add(gene_to_species(gene_id))
 
         #     # if every species is a host, drop; else keep
-        #     if hosts_set and species_in_sc.issubset(hosts_set):
         #         dropped += 1
         #     else:
         #         kept_superclusters.append(sc)

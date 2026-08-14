@@ -24,7 +24,7 @@ rule reduce_cluster_count_choosing:
         f'{benchmarks_dir}/4_reduce_gene_families.txt'
     shell:
         """
-        python {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} {hosts_argument} {markers_argument} 2> {log}
+        python {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} 2> {log}
         """
 
 rule explode_chosen_genes:
