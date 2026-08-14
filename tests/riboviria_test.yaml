@@ -1,0 +1,40 @@
+# Plover test case: 19 small RNA phage genomes (Riboviria, class Leviviricetes).
+#
+# Run from the Plover directory so the relative paths below resolve:
+#
+#   cd /path/to/plover
+#   ./plover --config tests/riboviria_test.yaml --cores 8
+#
+# Expected result: one tree in <output_directory>/11_final_species_trees/. BK014065 is the
+# outgroup - it is the only member of order Timlovirales, while the other 18 are all
+# Norzivirales. Families Atkinsviridae (13 genomes) and Fiersviridae (5) should each come
+# out monophyletic. Check against tests/data/riboviria_taxonomy.tsv.
+
+output_directory: plover_riboviria_test
+organism_group: viral
+min_genes: 4
+outgroup: BK014065
+
+nucleotides:
+  # Atkinsviridae
+  - tests/data/riboviria/BK013373.fna
+  - tests/data/riboviria/BK013514.fna
+  - tests/data/riboviria/BK013526.fna
+  - tests/data/riboviria/BK013564.fna
+  - tests/data/riboviria/BK013629.fna
+  - tests/data/riboviria/BK013684.fna
+  - tests/data/riboviria/BK013764.fna
+  - tests/data/riboviria/BK014002.fna
+  - tests/data/riboviria/BK014093.fna
+  - tests/data/riboviria/BK014151.fna
+  - tests/data/riboviria/BK014156.fna
+  - tests/data/riboviria/BK014185.fna
+  - tests/data/riboviria/BK014214.fna
+  # Fiersviridae
+  - tests/data/riboviria/BK013483.fna
+  - tests/data/riboviria/BK013549.fna
+  - tests/data/riboviria/BK013773.fna
+  - tests/data/riboviria/BK013784.fna
+  - tests/data/riboviria/BK013918.fna
+  # Steitzviridae - outgroup
+  - tests/data/riboviria/BK014065.fna

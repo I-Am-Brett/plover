@@ -164,3 +164,6 @@ tmp
 external_tools
 # Local conda env export, not part of the workflow
 envs/prostt5.yml
+
+# Test-case output
+plover_riboviria_test/

@@ -116,8 +116,18 @@ if outgroup != "N/A":
         raise ValueError("outgroup must be a string")
         exit(1)
     outgroup = config['outgroup']
-    if outgroup not in nucleotides:
-        raise ValueError(f"Outgroup {outgroup} not found in nucleotide list.")
+    # Compare against organism names, not file paths. Plover names each organism after the
+    # basename of its input file, cut at the first '.', with underscores removed - the same
+    # rule rename_proteomes.py applies, so these are the names that appear in the trees.
+    organism_names = [
+        os.path.basename(n).split('.')[0].replace('_', '') for n in nucleotides
+    ]
+    if outgroup not in organism_names:
+        raise ValueError(
+            f"Outgroup '{outgroup}' not found among the input organisms. "
+            f"Organisms are named after their input file's basename up to the first '.', "
+            f"with underscores removed."
+        )
         exit(1)
     outgroup_cmd = f"--outgroup {outgroup}"
 else:

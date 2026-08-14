@@ -114,6 +114,32 @@ Add `--output-summary` for a live progress dashboard instead of raw Snakemake ou
 
 > **Note:** Plover takes **nucleotide** genomes and predicts genes from them itself.
 
+### Try it on the bundled test case
+
+A small worked example ships with the repository — 19 RNA phage genomes (Riboviria, class
+Leviviricetes), about 14 KB in total:
+
+```bash
+cd /path/to/plover
+./plover --config tests/riboviria_test.yaml --cores 8
+```
+
+It writes to `plover_riboviria_test/`, and the tree lands in
+`plover_riboviria_test/11_final_species_trees/`.
+
+This is a **positive control** — the right answer is known in advance:
+
+| Group | Genomes | Expectation |
+| ----- | ------- | ----------- |
+| Atkinsviridae | 13 | Monophyletic |
+| Fiersviridae | 5 | Monophyletic |
+| Steitzviridae (`BK014065`) | 1 | The outgroup — the only order Timlovirales member, the rest are Norzivirales |
+
+Full lineages for all 19 are in
+[`tests/data/riboviria_taxonomy.tsv`](tests/data/riboviria_taxonomy.tsv), one row per
+genome down to species, keyed by the same IDs that appear in Plover's trees. Use it to
+check the result, or as a template for building a taxonomy file for your own data.
+
 ---
 
 ## Writing a config file
@@ -147,8 +173,9 @@ genome list is one file per line, each prefixed with `- `.
 ### Outgroup names
 
 Plover names each organism after the basename of its input file, cut at the first `.`,
-with hyphens removed. So `path/to/organism_A.1.fasta` becomes `organismA`. Use that form
-when setting `outgroup`.
+with underscores removed. So `path/to/organism_A.1.fasta` becomes `organismA`, and
+`tests/data/riboviria/BK014065.fna` becomes `BK014065`. Use that form when setting
+`outgroup` — these are also the names that appear in the final trees.
 
 ---
 
