@@ -1,10 +1,15 @@
 # Plover
+
+Plover is free software, licensed under the GNU General Public License v3.0 or later.
+See [LICENSE](LICENSE) for the full text.
+
 ## In this guide:
 Installation guide
 Running guide
 - General process (the science behind Plover)
 - How to run Plover
 Common issues
+Licence
 
 ## Installation guide
 TBD.
@@ -41,3 +46,15 @@ The Plover configfile uses the following variables:
 | max_chunks           | **✔**    | Any positive integer                             | The maximum number of "chunks" to make for any given step (e.g.: separate the gene prediction step into *x* smaller jobs). <br><br>Note: if max_chunks is an extremely high number (e.g.: >2000), it can actually slow Plover down more than it is speeding it up. Always verify if your max_chunks variable is appropriate for your personal usage.<br><br>Default: 100                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
 | outgroup             | **✔**    | The name of the outgroup organism                | An outgroup is a species that you know, or at least suspect, to be very different from the rest of your organisms. Importantly, the outgroup must still share some genes with the rest of the organisms for this to work. E.g., a phylogenetic comparison of different humans might include a gorilla as an outgroup.<br><br>The outgroup is used to help guide phylogenetic software to recognise "this is the most different organism", both implicitly, by influencing the structure of the phylogenetic tree, and explicitly by setting the "root" of the tree. While not essential, including an outgroup makes an incredible difference to the accuracy of the final tree.<br><br>Note: In Plover, organisms are named after the basename of their input nucleotide file, minus hyphens.<br>E.g., the nucleotide file *path/to/organism_A.1.fasta* has the organism name *organismA* (no hyphens and everything after the first **.** is deleted).<br><br>Default: N/A |
 
+
+## Licence
+
+Copyright (C) 2024-2026 Brett Bacon and contributors.
+
+Plover is free software: you can redistribute it and/or modify it under the terms
+of the GNU General Public License as published by the Free Software Foundation,
+either version 3 of the License, or (at your option) any later version.
+
+Plover is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
+PURPOSE. See the [GNU General Public License](LICENSE) for more details.
