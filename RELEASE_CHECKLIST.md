@@ -50,11 +50,10 @@ Each needs an `envs/*.yml` in the repo and the directive changed to
 - [x] `envs/generax-v2.0.4.yml` already existed; its 4 directives now point at it
 - [x] `plover_modules/setup.smk` now derives `snakemake_envs` in standalone mode so
       `plover --setup` and the included path both resolve env files the same way
-- [ ] `envs/pandas.yml` — 1 rule — blocked on the interpreter decision below
-- [ ] `envs/plover.yml` — 2 rules say `"Plover"`; both are the rooting rules that depend
-      on the missing `testing/rooting.smk` (one is entirely commented out), so this is
-      really a Phase 3 problem. The env itself is only `python` + `muscle`, and neither
-      rule uses either — they shell out to `snakemake`, which isn't in the env
+- [x] `envs/pandas.yml` — folded into `plover_scripts.yml`
+- [x] `envs/plover.yml` — not needed; both `"Plover"` rules were the rooting rules and
+      have been deleted (Phase 3). One `"Plover"` directive survives in
+      `simulations/simulations.smk`, which is unsupported and slated for removal
 
 Author these by hand with **version-level pins, not build strings**. Do not paste
 `conda env export` output: the existing ymls are pinned to exact builds
@@ -63,10 +62,8 @@ conda-forge.
 
 ### Repoint the directives
 
-- [x] 29 of 31 directives now point at an env file in `envs/`
-- [ ] The last 2 are the `"Plover"` rooting rules in `progressive_subtrees.smk`
-      (lines 79 and 175) plus one in `simulations/simulations.smk` — all blocked on
-      Phase 3, since the rules themselves are broken
+- [x] All 31 directives in the workflow proper now point at an env file in `envs/`
+- [x] Verified: no bare-name `conda:` directive remains outside `simulations/`
 - [x] All four env files solve-tested against conda-forge + bioconda from a clean index
 - [ ] Verify none are left: the command below should return nothing
 
@@ -77,8 +74,7 @@ grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
 
 ### Clean up `envs/`
 
-- [ ] Strip the trailing `prefix: /home/n10461116/e/...` line from all 13 existing ymls
-      (`sed -i '/^prefix:/d' envs/*.yml`) — conda ignores it, but it leaks your paths
+- [x] Stripped the trailing `prefix: /home/n10461116/e/...` line from all 13 existing ymls
 - [ ] Remove or justify the ymls no referenced by any rule: `alerax-v1.0.yml`,
       `assess_clusters.yml`, `iqtree-v2.2.2.9.yml`, `mafft-v7.520.yml`,
       `nuc_id_to_taxonomy.yml`, `old_generax-v2.0.4.yml`, `plot_species_tree.yml`,
@@ -88,12 +84,12 @@ grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
 
 ## Phase 3 — Untracked files and hardcoded paths
 
-### Missing file
+### Missing file — **DONE**
 
-- [ ] `testing/rooting.smk` is invoked by `progressive_subtrees.smk:89` but `testing` is
-      excluded by `.gitignore:163`, so it has never been committed. Move it to
-      `plover_modules/rooting.smk` and track it — or delete the rule if it's dead
-- [ ] Review the rest of `testing/` for anything else the workflow depends on
+- [x] Rooting removed outright rather than recovered. `speciesrax_backbone_root` and
+      `speciesrax_subclades_root` deleted; the DAG now runs on SpeciesRax's own
+      `inferred_species_tree.newick`. `testing/rooting.smk` is no longer referenced
+- [ ] Review the rest of `testing/` for anything else the workflow still depends on
 - [ ] **Delete `plover_modules/speciesrax.smk`** — it is dead code and already broken:
       nothing includes it (`species_tree_generation.smk:85` includes the different
       `speciesrax_only.smk`), and its two script paths point at `bin/speciesrax/`, a
@@ -104,11 +100,9 @@ grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
 
 ### Absolute paths in tracked code
 
-- [ ] `plover_modules/homology_detection.smk:6` — `empathi_models_folder` hardcoded to
-      `/home/n10461116/git/empathi/models`; make it a config key or setup-time download
-- [ ] `progressive_subtrees.smk:89` — hardcoded `--profile aqua`; inherit the user's
-      profile instead
-- [ ] `progressive_subtrees.smk:186-187` — same, in commented-out lines; delete them
+- [x] `plover_modules/homology_detection.smk:6` — went with the EMPATHI removal
+- [x] `progressive_subtrees.smk` — the hardcoded `--profile aqua` lines went with the
+      rooting rules
 - [ ] `bin/species_tree_generation/disco_lrm_vs_species.py:164-170` — defaults point at
       your DISCO and woodpecker checkouts; make them required args or config
 - [ ] `bin/species_tree_generation/fast_jaccard.py:9` — module-level call against three
