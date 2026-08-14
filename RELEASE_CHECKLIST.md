@@ -205,6 +205,25 @@ Everything above is predicted from reading the code. This is what confirms it.
 
 ---
 
+## Phase 9 — Portability to other clusters — **DONE**
+
+- [x] `runtime` converted from strings (`"8h"`) to whole minutes (`480`) across all 30
+      rules. The strings only became minutes on new enough Snakemake; on 7.3.7 they stayed
+      strings and Aqua's `snakemake_mqsub` would fail on `math.ceil(runtime / 60)`
+- [x] `gpus` resource renamed to `gpu`
+- [x] `mpi_launcher` config option added (default `mpiexec -np`, use `srun -n` on SLURM)
+- [x] `profiles/local/` and `profiles/slurm/` shipped as worked examples
+- [x] `plover_env.yml` added, pinning `snakemake >=7.30,<8`
+- [x] The 7 legacy env files rewritten with version-level pins, `defaults` channel dropped
+- [x] All 11 env files + `plover_env.yml` solve-tested from a clean index
+- [x] README documents the four-resource contract, GPU/MPI notes and per-step expectations
+- [ ] **Validate `profiles/slurm/config.yaml` on a real SLURM cluster.** Written from the
+      resource contract and standard sbatch syntax, never executed against a scheduler
+- [ ] Port to Snakemake 8/9 (executor plugins replaced `--cluster`) — the pin is a
+      stopgap, not a fix
+
+---
+
 ## Orphans — resolved
 
 The 18 `bin/` scripts no rule invoked were moved to
