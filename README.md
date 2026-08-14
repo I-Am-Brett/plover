@@ -215,8 +215,7 @@ genome list is one file per line, each prefixed with `- `.
 
 Plover deliberately does *not* build a tree for every gene family. Closely related species
 share far more genes than distant ones, and most of those extra genes tell the same story
-about how the species are related — so building all of them costs runtime for very little
-extra signal.
+about how the species are related. At this point, building all of them costs runtime for very little extra signal.
 
 Instead, Plover picks the gene families that cover the most pairs of species. `min_genes`
 is the floor: the minimum number of shared gene families to retain for each pair.
@@ -228,10 +227,7 @@ genes — 20 gene trees, not 10.
 Rules of thumb:
 
 - **More genes is more signal, at the cost of runtime.**
-- **Bacteria and eukaryotes** share many genes — 50 or 100 is reasonable.
-- **Viruses** often have very few genes; 3 or 4 is usually enough.
-- **To use every available gene**, set `min_genes: all`. Plover keeps whatever is
-  available when it can't reach the threshold, so this simply never stops early.
+- **To use every available gene**, set `min_genes: 999999` or a similar extremely large number. Plover keeps whatever is available when it can't reach the threshold, so this simply never stops early.
 
 There is no universally right answer — it depends on your organisms.
 
@@ -245,6 +241,8 @@ choice for large datasets (>2000 species with well-conserved genes).
 Excluding multi-copy genes rarely improves the final species tree, and for viruses it
 severely limits how many genes are left to work with. The default (`true`, keep them) is
 usually right.
+
+We already remove gene families that have over (6 * the total number of species), anything less than that is fair game to Plover.
 
 ---
 
@@ -265,7 +263,7 @@ Everything lands under your `output_directory`, numbered in pipeline order:
 | `8_gene_trees/` | One tree per gene family |
 | `9_gene_trees_clean/` | Validated and compressed gene trees |
 | `10_species_tree_generation/` | SpeciesRax working files, per disjoint set |
-| **`11_final_species_trees/`** | **The species trees — this is what you came for** |
+| **`11_final_species_trees/`** | **The species trees** |
 | `plover_metadata/` | Logs, benchmarks, run config, and completion markers |
 
 Plover splits input into **disjoint sets** — groups of genomes with no shared genes

@@ -176,22 +176,112 @@ rules, so `use_gpus` now only affects the foldseek PLM search.
 
 ## Phase 7 — The acceptance gate
 
-Everything above is predicted from reading the code. This is what confirms it.
+Everything else is verified by reading, parsing, solving and dry-running. Nothing has been
+executed end to end. This is the run that proves a clean clone works, and because the test
+case is a positive control it also proves the answer is right.
 
-Test data now exists, so this is unblocked. `./plover --config tests/riboviria_test.yaml`
-is the run to make, and it is a positive control: Atkinsviridae and Fiersviridae should
-each come out monophyletic with `BK014065` as the outgroup.
+Budget roughly **15 GB** and pick somewhere that is **not** inside an existing Plover
+checkout: conda environments come to ~5.5 GB and the ProstT5 weights ~6.4 GB.
 
-- [ ] Clone fresh from GitHub into an empty directory, as a new user would
-- [ ] Run `./plover --setup` with a **fresh** `--conda-prefix` (not the existing
-      `conda_envs/`, which is 15 pre-built envs that would mask missing yml files)
-- [ ] Run `./plover --config tests/riboviria_test.yaml` end-to-end and check the result
-      against `tests/data/riboviria_taxonomy.tsv`
-- [ ] Confirm nothing under `/home/n10461116` was read or written during the run —
-      e.g. run it with a bind-mount/`PATH` that excludes your homedir, or audit the
-      resolved conda env paths afterwards
-- [ ] Ideally: have someone else in the lab do the above on their own account, cold, with
-      only the README
+### 1. Fresh clone
+
+```bash
+mkdir -p /pkg/cmr/n10461116/plover_acceptance
+cd /pkg/cmr/n10461116/plover_acceptance
+git clone https://github.com/wwood/plover.git
+cd plover
+```
+
+Clone from GitHub, not by copying the working tree — copying would bring along
+`conda_envs/` and `external_tools/`, which is exactly what this test must not reuse.
+
+### 2. Create and activate the Plover environment
+
+```bash
+conda env create -f plover_env.yml
+conda activate plover
+
+snakemake --version      # expect 7.3x
+./plover --version       # expect Plover 0.1.0
+```
+
+Note this creates an environment named `plover`, distinct from the existing `Plover`.
+
+### 3. Smoke test first — fast mode, no large download
+
+`homology_search: fast` skips the Foldseek/ProstT5 and HMMER passes, so it needs no
+`--setup` and no multi-GB download. 415 jobs instead of 724. This catches most plumbing
+problems in a fraction of the time.
+
+```bash
+sed 's/^min_genes: 4/min_genes: 4
+homology_search: fast/' \
+    tests/riboviria_test.yaml > tests/riboviria_fast.yaml
+
+./plover --config tests/riboviria_fast.yaml --cores 8
+```
+
+Do not run this on a login node — use an interactive job, or add
+`--profile profiles/mqsub` after editing `QUEUE_NAME` in that file.
+
+### 4. Full run
+
+```bash
+./plover --setup                                          # downloads ProstT5, ~6.4 GB
+./plover --config tests/riboviria_test.yaml --cores 8
+```
+
+### 5. Check the answer
+
+The tree lands in `plover_riboviria_test/11_final_species_trees/`.
+
+```bash
+python - <<'EOF'
+import csv, glob
+from ete3 import Tree
+
+tax = {r['ID']: r['Family']
+       for r in csv.DictReader(open('tests/data/riboviria_taxonomy.tsv'), delimiter='	')}
+path = sorted(glob.glob('plover_riboviria_test/11_final_species_trees/*'))[0]
+tree = Tree(path, format=1)
+print('tree:', path, '|', len(tree.get_leaf_names()), 'leaves')
+
+for family in ['Atkinsviridae', 'Fiersviridae']:
+    members = [leaf for leaf in tree.get_leaf_names() if tax.get(leaf) == family]
+    ok, clade_type, offending = tree.check_monophyly(members, 'name', unrooted=True)
+    print(f'{family:15s} n={len(members):2d}  monophyletic={ok}  ({clade_type})')
+    if offending:
+        print('   offending:', sorted(n.name for n in offending))
+EOF
+```
+
+Expected: 19 leaves, Atkinsviridae (13) and Fiersviridae (5) both monophyletic, with
+`BK014065` outside both. Run it with an interpreter that has ete3 — the built
+`conda_envs` copy of `plover_scripts` has it.
+
+### 6. Confirm nothing leaked from the development machine
+
+Because the clone lives outside `/home/n10461116`, any reference to that path in the run
+means Plover reached back into the author's setup:
+
+```bash
+grep -rl "/home/n10461116" plover_riboviria_test/plover_metadata/logs/ | head
+ls conda_envs/          # environments must be here, inside the fresh clone
+```
+
+Both should come back clean — no matches, and every environment inside the clone.
+
+### Checklist
+
+- [ ] Fresh clone from GitHub into an empty directory outside any existing checkout
+- [ ] `conda env create -f plover_env.yml` succeeds and `./plover --version` works
+- [ ] Fast-mode smoke run completes
+- [ ] `./plover --setup` completes
+- [ ] Full run completes
+- [ ] Both families come out monophyletic
+- [ ] No `/home/n10461116` references in the logs
+- [ ] Ideally: someone else in the lab repeats this cold on their own account
+
 
 ---
 
