@@ -13,4 +13,3 @@ dependencies:
   - conda-forge::libstdcxx-ng=13.2.0
   - conda-forge::mpi=1.0=mpich
   - conda-forge::mpich=4.2.1=h846660c_100
-prefix: /home/n10461116/e/BestAleRax

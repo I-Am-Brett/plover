@@ -33,4 +33,3 @@ dependencies:
   - wget=1.19.5=h1ad7b7a_0
   - xz=5.2.6=h166bdaf_0
   - zlib=1.2.13=hd590300_5
-prefix: /home/n10461116/e/mmseqs2-v14.7e284

@@ -18,4 +18,3 @@ dependencies:
   - parallel=20170422=pl5.22.0_0
   - perl=5.22.0.1=0
   - readline=8.2=h8228510_1
-prefix: /home/n10461116/e/mafft-v7.520

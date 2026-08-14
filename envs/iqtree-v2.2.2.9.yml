@@ -13,4 +13,3 @@ dependencies:
   - libzlib=1.2.13=hd590300_5
   - parallel=20170422=pl5.22.0_0
   - perl=5.22.0.1=0
-prefix: /home/n10461116/e/iqtree-v2.2.2.9

@@ -12,4 +12,3 @@ dependencies:
   - libstdcxx-ng=13.2.0
   - parallel=20170422
   - perl=5.22.0.1
-prefix: /home/n10461116/e/famsa

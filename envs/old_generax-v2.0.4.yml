@@ -16,4 +16,3 @@ dependencies:
   - mpi=1.0=openmpi
   - openmpi=4.1.6=hc5af2df_101
   - zlib=1.2.13=hd590300_5
-prefix: /home/n10461116/e/generax-v2.0.4
