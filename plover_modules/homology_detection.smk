@@ -224,12 +224,12 @@ rule prepare_plm_clusters:
         python {reformat_clusters} --input {params.plm_clusters} --species {params.species} --starting-clusters {params.starting_clusters} --output-dir {params.output_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} --proteome {params.proteome} &> {log}
         """
 
-checkpoint evaluate_hmms_to_make:
+rule evaluate_hmms_to_make:
     input:
         done1 = f"{done_dir}/2_shared_genes_detection/mmseqs2.done",
         done2 = f"{done_dir}/2_shared_genes_detection/plm_clusters.done"
     output:
-        hmm_evaluation_folder = directory(f"{output_directory}/2_shared_genes_detection/hmms/chunks/"),
+        hmm_chunks = expand(f"{output_directory}/2_shared_genes_detection/hmms/chunks/chunk_{{n}}.txt", n=range(max_chunks)),
     conda:
         "pypy"
     threads: 1
@@ -240,6 +240,7 @@ checkpoint evaluate_hmms_to_make:
         proteomes = f"{output_directory}/1_proteomes.fasta",
         mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
         plm_clusters = f"{output_directory}/2_shared_genes_detection/hmms/supercluster_map.csv",
+        hmm_evaluation_folder = f"{output_directory}/2_shared_genes_detection/hmms/chunks/",
         chunk_type = "hmms1",
     log:
         f"{log_dir}/2_shared_genes_detection/hmms/evaluate_hmms_to_make.log"
@@ -247,14 +248,14 @@ checkpoint evaluate_hmms_to_make:
         f'{benchmarks_dir}/2_homology_detection/evaluate_hmms_to_make.txt'
     shell:
         """
-        mkdir -p {output.hmm_evaluation_folder}
-        python {create_chunks} --input {params.plm_clusters} --proteomes {params.proteomes} --mmseqs2 {params.mmseqs2_clusters} --output {output.hmm_evaluation_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
+        mkdir -p {params.hmm_evaluation_folder}
+        python {create_chunks} --input {params.plm_clusters} --proteomes {params.proteomes} --mmseqs2 {params.mmseqs2_clusters} --output {params.hmm_evaluation_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
         """
 
+# evaluate_hmms_to_make always emits exactly max_chunks chunk files (chunk_0 .. chunk_{max_chunks-1}),
+# so the chunk set is statically known (no checkpoint/glob_wildcards required).
 def hmm_group_def(wildcards):
-    checkpoint_output = checkpoints.evaluate_hmms_to_make.get(**wildcards).output[0]
-    hmm_chunks = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild/{hmm_chunk}.done', hmm_chunk = glob_wildcards(os.path.join(checkpoint_output, "{hmm_chunk}.txt")).hmm_chunk)
-    return [hmm_chunk for hmm_chunk in hmm_chunks]
+    return expand(f'{done_dir}/2_shared_genes_detection/hmms/extract_align_and_hmmbuild/chunk_{{n}}.done', n=range(max_chunks))
 
 rule extract_align_and_hmmbuild:
     input:
@@ -276,6 +277,11 @@ rule extract_align_and_hmmbuild:
         f'{benchmarks_dir}/2_homology_detection/hmms/'+'extract_align_and_hmmbuild_'+'{hmm_chunk}.txt'
     shell:
         """
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input.chunk_list} ]]; then
+            exit 0
+        fi
+
         cat {input.chunk_list} | parallel -j1 '
 
         # file is in a comma-delimitted format (plm_group,mmseqs2_cluster)
@@ -303,11 +309,11 @@ rule finish_hmmbuild:
     output:
         done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"hmmbuild.done"),
 
-checkpoint assess_new_hmm_chunks:
+rule assess_new_hmm_chunks:
     input:
         done = f"{done_dir}/2_shared_genes_detection/hmms/"+"hmmbuild.done",
     output:
-        hmm_folder = directory(f"{output_directory}/2_shared_genes_detection/hmms/"+"new_hmm_chunks"),
+        new_hmm_chunks = expand(f"{output_directory}/2_shared_genes_detection/hmms/new_hmm_chunks/chunk_{{n}}.txt", n=range(max_chunks)),
         new_chunks_done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"new_hmm_chunks.done"),
     conda:
         "pythonhmmer"
@@ -317,6 +323,7 @@ checkpoint assess_new_hmm_chunks:
         runtime = "2h",
     params:
         hmm_folder = f"{output_directory}/2_shared_genes_detection/hmms/hmms",
+        new_hmm_chunks_folder = f"{output_directory}/2_shared_genes_detection/hmms/new_hmm_chunks",
         chunk_type = "hmms2",
     log:
         f"{log_dir}/2_shared_genes_detection/hmms/assess_new_hmm_chunks.log"
@@ -324,13 +331,13 @@ checkpoint assess_new_hmm_chunks:
         f'{benchmarks_dir}/2_homology_detection/assess_new_hmm_chunks.txt'
     shell:
         """
-        python {create_chunks} --input {params.hmm_folder} --output {output.hmm_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
+        python {create_chunks} --input {params.hmm_folder} --output {params.new_hmm_chunks_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
         """
 
+# assess_new_hmm_chunks always emits exactly max_chunks chunk files (empty-padded when there are
+# no new HMMs), so the chunk set is statically known (no checkpoint/glob_wildcards required).
 def new_hmm_chunks_def(wildcards):
-    checkpoint_output = checkpoints.assess_new_hmm_chunks.get(**wildcards).output[0]
-    new_hmm_chunks = expand(f'{done_dir}/2_shared_genes_detection/hmms/'+'new_hmm_chunks/{new_hmm_chunk}/hmmsearch.done', new_hmm_chunk = glob_wildcards(os.path.join(checkpoint_output, "{new_hmm_chunk}.txt")).new_hmm_chunk)
-    return [new_hmm_chunk for new_hmm_chunk in new_hmm_chunks]
+    return expand(f'{done_dir}/2_shared_genes_detection/hmms/new_hmm_chunks/chunk_{{n}}/hmmsearch.done', n=range(max_chunks))
 
 rule concatenate_and_emit_hmms:
     input:
@@ -345,6 +352,11 @@ rule concatenate_and_emit_hmms:
         f'{benchmarks_dir}/2_homology_detection/hmms/'+'concatenate_and_emit_hmms_'+'{new_hmm_chunk}.txt'
     shell:
         """
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input} ]]; then
+            exit 0
+        fi
+
         cat {input} | parallel -j1 '
         hmm_folder="{{}}/hmmbuilds"
         concatenated_hmm_file="{{}}/concatenated.txt"
@@ -376,6 +388,11 @@ rule hmmsearch:
         f'{benchmarks_dir}/2_homology_detection/hmms/'+'hmmsearch_'+'{new_hmm_chunk}.txt'
     shell:
         """
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input.chunk_file} ]]; then
+            exit 0
+        fi
+
         cat {input.chunk_file} | parallel -j1 '
 
         concatenated_hmm_file="{{}}/concatenated.txt"

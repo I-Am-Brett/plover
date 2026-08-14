@@ -143,10 +143,14 @@ def chunk_files(input_file_sizes, max_chunks):
     
     return chunks
 
-def write_chunks_to_files(chunks, output):
-    # Write the chunks to the output directory (one file = one chunk. Newline-separated file paths)
+def write_chunks_to_files(chunks, output, max_chunks):
+    # Write the chunks to the output directory (one file = one chunk. Newline-separated file paths).
+    # Always emit exactly max_chunks files (chunk_0.txt .. chunk_{max_chunks-1}.txt), touching the
+    # empty ones, so downstream Snakemake rules can rely on a fixed, statically-known chunk set
+    # (no checkpoint/glob_wildcards needed).
     os.makedirs(output, exist_ok=True)
-    for chunk_id, files in chunks.items():
+    for chunk_id in range(max_chunks):
+        files = chunks.get(chunk_id, [])
         with open(os.path.join(output, f"chunk_{chunk_id}.txt"), 'w') as f:
             for file_path in files:
                 f.write(file_path + '\n')
@@ -175,8 +179,9 @@ if __name__ == '__main__':
         if os.path.exists(args.input):
             input_file_sizes = get_hmms2_inputs(args.input)
         else:
-            os.makedirs(args.output, exist_ok=True)
-            exit(0)
+            # No new HMMs to search: still emit a full set of (empty) padded chunks so the
+            # downstream rule set stays fixed.
+            input_file_sizes = {}
     else:
         input_files = get_input_files(args.input, args.type)
         if len(input_files) == 0:
@@ -206,6 +211,6 @@ if __name__ == '__main__':
         chunks = chunk_files(input_file_sizes, args.max_chunks)
 
     logging.info(f"Writing chunks to {args.output}")
-    write_chunks_to_files(chunks, args.output)
+    write_chunks_to_files(chunks, args.output, args.max_chunks)
 
     logging.info(f"Done :P")

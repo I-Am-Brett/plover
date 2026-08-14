@@ -22,11 +22,11 @@ def extract_and_format_headers(filepath, output_file1):
 
 def merge_files(input_folder2, output_file2):
     with open(output_file2, 'w') as outfile:
-        # Use glob to find all .contree files in the input folder
-        files = glob.glob(f"{input_folder2}/*.contree")
+        # Use glob to find all .treefile files in the input folder (including nested)
+        files = glob.glob(f"{input_folder2}/**/*.treefile", recursive=True)
         
         # Iterate over each file
-        for file_path in tqdm(files, desc = "Processing .contree files"):
+        for file_path in tqdm(files, desc = "Processing .treefile files"):
             # Open each file and read its content
             with open(file_path, 'r') as infile:
                 content = infile.read().strip()
@@ -43,11 +43,11 @@ if __name__ == "__main__":
 
     input_file1 = os.path.join(folder, "1_proteomes.fasta")
     output_file1 = os.path.join(folder, "AsterPro3/Map")
-    #input_folder2 = os.path.join(folder, "8_gene_trees")
-    #output_file2 = os.path.join(folder, "AsterPro3/Trees_Full.nwk")
+    input_folder2 = os.path.join(folder, "8_gene_trees")
+    output_file2 = os.path.join(folder, "AsterPro3/Trees_Full.nwk")
 
     outfolder = os.path.join(folder, "AsterPro3")
     os.makedirs(outfolder, exist_ok=True)
 
     extract_and_format_headers(input_file1, output_file1)
-    #merge_files(input_folder2, output_file2)
+    merge_files(input_folder2, output_file2)

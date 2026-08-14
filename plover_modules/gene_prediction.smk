@@ -1,8 +1,8 @@
 rename_proteomes = f'{snakemake_dir}/predict_genes/rename_proteomes.py'
 
-checkpoint make_gene_prediction_chunks:
+rule make_gene_prediction_chunks:
     output:
-        gene_prediction_chunks_folder = directory(f'{output_directory}/0_gene_prediction/chunks'),
+        gene_prediction_chunks = expand(f'{output_directory}/0_gene_prediction/chunks/chunk_{{n}}.txt', n=range(max_chunks)),
         gene_prediction_chunks_done = touch(f'{done_dir}/0_gene_prediction/chunks.done'),
     conda:
         "pypy"
@@ -12,6 +12,7 @@ checkpoint make_gene_prediction_chunks:
         runtime = "1h",
     params:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',
+        gene_prediction_chunks_folder = f'{output_directory}/0_gene_prediction/chunks',
         nucleotides_list = f'{output_directory}/nucleotide_list.txt'
     log:
         f'{log_dir}/0_gene_prediction/make_chunks.log'
@@ -20,13 +21,13 @@ checkpoint make_gene_prediction_chunks:
     shell:
         """
         mkdir -p {params.gene_prediction_folder}
-        python {create_chunks} --input {params.nucleotides_list} --output {output.gene_prediction_chunks_folder} --max-chunks {max_chunks} --type gene_prediction &> {log}
+        python {create_chunks} --input {params.nucleotides_list} --output {params.gene_prediction_chunks_folder} --max-chunks {max_chunks} --type gene_prediction &> {log}
         """
 
+# make_chunks.py always emits exactly max_chunks chunk files, so the chunk set is statically
+# known and no checkpoint/glob_wildcards is required.
 def detect_gene_prediction_chunks(wildcards):
-    checkpoint_output_dir = checkpoints.make_gene_prediction_chunks.get(**wildcards).output[0]
-    gene_prediction_chunks = expand(f"{done_dir}/0_gene_prediction/gene_predictions/gene_prediction_" + "{gene_prediction_chunk}.done", gene_prediction_chunk = glob_wildcards(os.path.join(checkpoint_output_dir, f"chunk_"+"{gene_prediction_chunk}.txt")).gene_prediction_chunk)
-    return [gene_prediction_chunk for gene_prediction_chunk in gene_prediction_chunks]
+    return expand(f"{done_dir}/0_gene_prediction/gene_predictions/gene_prediction_{{n}}.done", n=range(max_chunks))
 
 rule gene_prediction:
     input:
@@ -56,6 +57,11 @@ rule gene_prediction:
         fi
 
         mkdir -p {log}
+
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input.gene_prediction_chunk} ]]; then
+            exit 0
+        fi
 
         cat {input.gene_prediction_chunk} | parallel -j1 '
             input_file={{}}

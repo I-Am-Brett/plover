@@ -127,18 +127,17 @@ def get_matching_pairs(tmp_matrix, coverage_threshold):
     return matching_pairs, underrepresented_species
 
 
-# Avoid using more than 100GB of memory
+# Avoid using more than max_memory GB of memory (user-configurable via --max-mem)
 # Fomula for memory usage: (num_pairs * num_genes)/1,000,000,000
 # (1 bool cell in numpy = 1 byte ... bytes to GB = byte/1,000,000,000)
 # Formula to calculate the number of cols/rows to be loaded at once: (max memory * 1,000,000,000)/(other variable)
 # We'll also just add a 10% buffer to the max memory to account for any other memory usage
 # If the number of cols/rows we can safely load is more than the number of cols/rows, we'll just load the entire matrix
-def assess_memory_constraints(num_pairs, num_genes):
+def assess_memory_constraints(num_pairs, num_genes, max_memory):
     if num_pairs == 0 or num_genes == 0:
         r_lim = 0
         c_lim = 0
     else:
-        max_memory = 100
         byte_to_gb_conversion = 1000000000
         r = (max_memory*byte_to_gb_conversion)/(num_pairs)
         r_lim = int(min((r-(r*0.1)), num_genes))
@@ -230,7 +229,7 @@ def assess_rows(current_representation, min_covers, r_lim, pairs, iteration_coun
 
 
 # Run the set cover algorithm to identify the genes that will cover the most species
-def get_genes(og_matrix, species, min_covers, gene_list):
+def get_genes(og_matrix, species, min_covers, gene_list, max_memory):
     iteration_counter = 0
     matrix_copy = og_matrix.copy()
     sparse_og_matrix = csr_matrix(matrix_copy, dtype=int)
@@ -241,7 +240,7 @@ def get_genes(og_matrix, species, min_covers, gene_list):
 
     # Avoid using more than 100GB of memory while loading the pairwise cooccurrence matrix
     logging.info("Assessing memory logistics and constraints in how much data can be loaded at once")
-    r_lim, c_lim = assess_memory_constraints(len(matching_pairs), len(gene_list))
+    r_lim, c_lim = assess_memory_constraints(len(matching_pairs), len(gene_list), max_memory)
     logging.info(f"When loading all rows, able to safely load {c_lim}/{len(matching_pairs)} columns at once")
     logging.info(f"When loading all columns, able to safely load {r_lim}/{len(gene_list)} rows at once")
 
@@ -332,12 +331,18 @@ if __name__ == '__main__':
     parent_parser.add_argument('--cluster-file', help='orthology file location', required=True)
     parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
+    parent_parser.add_argument('--max-mem', help='maximum amount of RAM (in GB) to use when loading the pairwise cooccurrence matrix', type=float, default=100)
     parent_parser.add_argument('--multi-copy', help='if true, will not remove multi-copy genes from the matrix', required=True, choices=["True", "False"])
     parent_parser.add_argument('--hosts', help='hosts file', required=False)
     parent_parser.add_argument('--markers', help='markers file', required=False)
     args = parent_parser.parse_args()
 
     setup_logging()
+
+    # Ensure the output directory exists before anything writes into it (get_genes writes
+    # underrepresented_species_pairs.txt here, before write_outputs runs).
+    if args.output_directory:
+        os.makedirs(args.output_directory, exist_ok=True)
 
     # Read in the gene clusters
     logging.info('Reading in gene clusters')
@@ -389,7 +394,7 @@ if __name__ == '__main__':
             species = [s for i, s in enumerate(species) if i not in marker_indices]
 
     logging.info(f"Starting set cover problem with {args.min_covers} minimum covers")
-    genes_to_use_final = get_genes(og_matrix, species, args.min_covers, genes)
+    genes_to_use_final = get_genes(og_matrix, species, args.min_covers, genes, args.max_mem)
     genes_to_use_final = list(set(genes_to_use_final))
     genes_to_use_final.sort()
 

@@ -1,10 +1,10 @@
 validate_gene_trees = f'{snakemake_dir}/gene_tree_prediction/validate_trees.r'
 count_unique_sequences_py = f'{snakemake_dir}/gene_tree_prediction/count_unique_seqs.py'
 
+# make_gene_cluster_reduction_chunks always emits exactly max_chunks chunk files, so the chunk
+# set is statically known (no checkpoint/glob_wildcards required).
 def detect_groups(wildcards):
-    checkpoint_output = checkpoints.make_gene_cluster_reduction_chunks.get(**wildcards).output[0]
-    gene_cluster_reduction_chunks = expand(f"{done_dir}/8_gene_trees/" + "{gene_cluster_reduction_chunk}.done", gene_cluster_reduction_chunk = glob_wildcards(os.path.join(checkpoint_output, f"chunk_"+"{gene_cluster_reduction_chunk}.txt")).gene_cluster_reduction_chunk)
-    return [gene_cluster_reduction_chunk for gene_cluster_reduction_chunk in gene_cluster_reduction_chunks]
+    return expand(f"{done_dir}/8_gene_trees/{{n}}.done", n=range(max_chunks))
 
 rule align_gene_families:
     input:
@@ -21,6 +21,11 @@ rule align_gene_families:
         f'{benchmarks_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
         """
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input.gene_cluster_reduction_chunk} ]]; then
+            exit 0
+        fi
+
         cat {input.gene_cluster_reduction_chunk} | parallel -j1 '
 
         input_file={{}}
@@ -71,6 +76,11 @@ rule trim_gene_family_alignments:
         runtime = "48h"
     shell:
         """
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input.gene_cluster_reduction_chunk} ]]; then
+            exit 0
+        fi
+
         cat {input.gene_cluster_reduction_chunk} | parallel -j1 '
         input_file={{}}
 
@@ -137,6 +147,11 @@ rule predict_gene_trees:
         f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
         """
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input.gene_cluster_reduction_chunk} ]]; then
+            exit 0
+        fi
+
         cat {input.gene_cluster_reduction_chunk} | parallel -j1 '
 
         input_file={{}}

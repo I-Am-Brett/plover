@@ -52,12 +52,12 @@ rule explode_chosen_genes:
         python {explode_chosen_genes} --input {input.chosen_paths} --output {output.cluster_dir} --proteome {params.proteomes} --clusters {params.clusters} &> {log} 
         """
 
-checkpoint make_gene_cluster_reduction_chunks:
+rule make_gene_cluster_reduction_chunks:
     input:
         clusters_dir = f'{output_directory}/5_chosen_shared_genes/clusters',
         done = f"{done_dir}/5_chosen_shared_genes/exploded.done",
     output:
-        gene_cluster_reduction_chunks_folder = directory(f"{output_directory}/5_chosen_shared_genes/chunks"),
+        gene_cluster_reduction_chunks = expand(f"{output_directory}/5_chosen_shared_genes/chunks/chunk_{{n}}.txt", n=range(max_chunks)),
         gene_cluster_reduction_chunks_done = touch(f"{done_dir}/5_chosen_shared_genes/chunks.done"),
     conda:
         "pypy"
@@ -65,12 +65,14 @@ checkpoint make_gene_cluster_reduction_chunks:
     resources:
         mem_mb = min(16000, max_mem * 1024),
         runtime = "3h"
+    params:
+        gene_cluster_reduction_chunks_folder = f"{output_directory}/5_chosen_shared_genes/chunks",
     log:
         f'{log_dir}/5_chosen_shared_genes/make_chunks.log'
     benchmark:
         f'{benchmarks_dir}/5_make_gene_cluster_reduction_chunks.txt'
     shell:
         """
-        mkdir -p {output.gene_cluster_reduction_chunks_folder}
-        python {create_chunks} --input {input.clusters_dir} --output {output.gene_cluster_reduction_chunks_folder} --max-chunks {max_chunks} --type gene_cluster_reduction &> {log}
+        mkdir -p {params.gene_cluster_reduction_chunks_folder}
+        python {create_chunks} --input {input.clusters_dir} --output {params.gene_cluster_reduction_chunks_folder} --max-chunks {max_chunks} --type gene_cluster_reduction &> {log}
         """
