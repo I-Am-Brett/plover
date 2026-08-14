@@ -21,8 +21,13 @@ if __name__ == '__main__':
     args = parser.parse_args()
 
     # Create a list of tree names (e.g., args.input/{name}/species_trees/inferred_species_tree.newick)
-    all_species_trees = []
-    all_species_trees = [subclade for subclade in os.listdir(args.input) if subclade != "backbone"]
+    # args.input is the SpeciesRax output folder, which also holds the backbone run and,
+    # on a re-run, the final support run - neither is a subclade.
+    all_species_trees = [
+        subclade for subclade in os.listdir(args.input)
+        if subclade != "backbone"
+        and os.path.isfile(os.path.join(args.input, subclade, "species_trees", "inferred_species_tree.newick"))
+    ]
 
     # Load the master tree
     #master_tree = ete3.Tree(os.path.join(args.input, "master", "species_trees", "inferred_species_tree.newick"), format=1)
@@ -56,12 +61,12 @@ if __name__ == '__main__':
         subclade_clade.name = f"frankenstein_{subclade}"
 
     if overwrite_root:
-        master_tree = ete3.Tree(os.path.join(args.input, all_species_trees[0], "rooted.tree"), format=1)
+        master_tree = ete3.Tree(os.path.join(args.input, all_species_trees[0], "species_trees", "inferred_species_tree.newick"), format=1)
     else:
         i = 0
         for subclade in tqdm(all_species_trees, desc="grafting subclades onto master tree"):
             # Load the subclade tree
-            subclade_tree = ete3.Tree(os.path.join(args.input, subclade, "species_trees/rooted.tree"), format=1)
+            subclade_tree = ete3.Tree(os.path.join(args.input, subclade, "species_trees/inferred_species_tree.newick"), format=1)
             # Loop through every internal clade and rename it to "f{i}"
             for node in subclade_tree.traverse():
                 if not node.is_leaf():
