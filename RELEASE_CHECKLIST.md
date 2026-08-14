@@ -76,11 +76,10 @@ grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
 
 - [x] Stripped the trailing `prefix: /home/n10461116/e/...` line from all 13 existing ymls
 - [x] `envs/prostt5.yml` untracked (accidental wildcard add) and gitignored
-- [ ] Remove or justify the 10 ymls no rule references: `alerax-v1.0.yml`,
-      `assess_clusters.yml`, `iqtree-v2.2.2.9.yml`, `mafft-v7.520.yml`,
-      `monophyletic_tester.yml`, `nuc_id_to_taxonomy.yml`, `old_generax-v2.0.4.yml`,
-      `plot_species_tree.yml`, `subset_clusters.yml`, `tax2tree.yml`
-- [ ] Decide on the 18 `bin/` scripts no rule invokes (see "Orphans" at the bottom)
+- [x] Removed the 10 ymls no rule referenced. `envs/` is now exactly the 11 environments
+      the workflow uses
+- [x] Moved the 18 unreferenced `bin/` scripts to
+      `/home/n10461116/git/A-better-place/plover_bin/`
 
 ---
 
@@ -206,20 +205,12 @@ Everything above is predicted from reading the code. This is what confirms it.
 
 ---
 
-## Orphans — no rule invokes these
+## Orphans — resolved
 
-Left in place deliberately: they may be useful analysis tooling rather than dead weight,
-and that's your call, not a mechanical one. `make_gene_matrix.py` is NOT in this list —
-`annotate_tree.py` and `identify_disjoint_species.py` both import it.
+The 18 `bin/` scripts no rule invoked were moved to
+`/home/n10461116/git/A-better-place/plover_bin/`, with a README recording where each came
+from. `make_gene_matrix.py` was **copied** rather than moved — it is still live in Plover
+(imported by `annotate_tree.py` and `identify_disjoint_species.py`) and was duplicated only
+so `disjoint_checker.py` still runs in its new home.
 
-- [ ] `bin/misc/` — `Asterpro_Setup.py`, `compare_trees.py`, `concatenate_alignments.py`,
-      `concatenate_sequences.py`, `copy_orfs.py`, `decompose_into_single_copy.py`,
-      `explode_clusters.py`, `extract_species_list.py`, `find_disjoint_species.py`,
-      `find_ideal_concatenate_seqs.py`, `generate_speciesrax_families.py`
-- [ ] `bin/species_tree_generation/` — `calculate_red.py`, `disjoint_checker.py`,
-      `fix_branch_lengths.py`, `monophyletic_tester.py`, `speciesrax_branch_lengths.py`,
-      `taxon_concordance_score.py`
-- [ ] `bin/homology_detection/make_supercluster_rep_fastas.py`
-
-If they stay, they need a `bin/README.md` saying they are standalone helpers rather than
-part of the workflow — otherwise a new user reads them as broken pipeline code.
+Every tracked file under `bin/` and `envs/` is now referenced by the workflow.
