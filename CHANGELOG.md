@@ -73,6 +73,8 @@ making Plover installable and runnable by someone other than its author.
 - EMPATHI integration, DISCO and LRM tooling, `simulations/`, and the `hosts`, `markers`
   and `gene_prediction_tool` config options.
 - ORFfinder, including its setup download.
+- The `--output-summary` progress dashboard and `snakemake_summary_output.py`. Plover now
+  always shows Snakemake's own output.
 - The `outgroup` config option. It was only ever recorded and warned about — nothing in
   the workflow consumed it, and the command it built was never used.
 - 18 `bin/` scripts no rule invoked, 10 unused environment files, and the `configs/`

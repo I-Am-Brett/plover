@@ -146,12 +146,6 @@ conda activate plover        # required — see Installation
 /path/to/plover/plover --config my_config.yaml --cores 8
 ```
 
-Add `--output-summary` for a live progress dashboard instead of raw Snakemake output:
-
-```bash
-/path/to/plover/plover --config my_config.yaml --cores 8 --output-summary
-```
-
 > **Note:** Plover takes **nucleotide** genomes and predicts genes from them itself.
 
 ### Try it on the bundled test case
