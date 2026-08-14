@@ -1,0 +1,37 @@
+# PBS profile using the mqsub submission wrapper.
+#
+# This is the profile Plover is actually developed and run against, so it is the most
+# battle-tested of the four — but it needs extra tooling that does NOT come from conda.
+#
+# ⚠ REQUIRES the hpc_scripts tools on your PATH:
+#       snakemake_mqsub    submits each job, translating Snakemake's resources
+#       snakemake_mqstat   reports job status back to Snakemake
+#       mqsub              the underlying submit wrapper
+#
+#   These are lab-internal tools, not a conda package. If `which snakemake_mqsub` comes
+#   back empty, this profile will not work — use profiles/pbs/ instead, which needs only
+#   plain qsub.
+#
+# Usage:
+#   conda activate plover
+#   /path/to/plover/plover --config my_config.yaml \
+#     --profile /path/to/plover/profiles/mqsub
+#
+# Set your queue by editing the --queue argument below.
+
+cluster: "snakemake_mqsub --segregated-log-files --queue QUEUE_NAME --depend \"{dependencies}\""
+cluster-status: snakemake_mqstat
+cluster-cancel: qdel
+
+jobs: 10000
+rerun-incomplete: true
+use-conda: true
+conda-frontend: mamba
+
+# snakemake_mqsub reads mem_mb (megabytes) and runtime (minutes) from each job and converts
+# them itself — mem to whole GB, runtime rounded up to whole hours. Plover declares both in
+# exactly those units, so nothing needs mapping here.
+#
+# `--max-resources mem_mb=... runtime=...` on the plover command line caps what individual
+# jobs may request. That flag only does anything with this profile: it works by setting
+# SNAKEMAKE_MQSUB_MAX_RESOURCES, which only snakemake_mqsub reads.

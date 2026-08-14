@@ -1,4 +1,4 @@
-validate_gene_trees = f'{snakemake_dir}/gene_tree_prediction/validate_trees.r'
+make_trees_binary = f'{snakemake_dir}/gene_tree_prediction/make_trees_binary.py'
 count_unique_sequences_py = f'{snakemake_dir}/gene_tree_prediction/count_unique_seqs.py'
 
 # make_gene_cluster_reduction_chunks always emits exactly max_chunks chunk files, so the chunk
@@ -233,13 +233,13 @@ rule validate_gene_trees:
         mem_mb=min(16000, max_mem * 1024),
         runtime = 960
     conda:
-        f"{snakemake_envs}/ape_R.yml"
+        f"{snakemake_envs}/plover_scripts.yml"
     log:
         f'{log_dir}/9_gene_trees_validation.log'
     benchmark:
         f'{benchmarks_dir}/9_gene_trees_validation.txt'
     shell:
-        'Rscript {validate_gene_trees} --tree-files {output_directory}/8_gene_trees >> {log}'
+        'python {make_trees_binary} --tree-files {output_directory}/8_gene_trees >> {log} 2>&1'
 
 rule compress_gene_trees:
     input:
@@ -250,7 +250,7 @@ rule compress_gene_trees:
         mem_mb=min(16000, max_mem * 1024),
         runtime = 480
     conda:
-        f"{snakemake_envs}/ape_R.yml"
+        f"{snakemake_envs}/plover_scripts.yml"
     params:
         gene_tree_folder = f"{output_directory}/8_gene_trees",
         output_trees = f"{output_directory}/9_gene_trees_clean/contrees.txt",

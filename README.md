@@ -3,7 +3,7 @@
 **Scalable inference of viral species trees using the coalescent method of phylogeny.**
 
 Plover takes a set of genomes, works out which genes they share, builds a tree for each
-of those gene families, and reconciles those gene trees into a single species tree.
+of those gene families, and coalesces those gene trees into a single species tree.
 
 ![Plover pipeline: nucleotide genomes are passed through gene prediction, three-step gene
 clustering, alignment, gene tree inference, and species tree inference](bin/Plover_Diagram.png)
@@ -88,6 +88,39 @@ space) into `external_tools/`. You only need to do this once per clone.
 
 Setup also builds the conda environments into `conda_envs/` inside the Plover directory.
 The first run takes a while; after that they are reused.
+
+### What you need to submit to a cluster
+
+Plover submits each step as a separate scheduler job. Three separate things have to be in
+place, and it is worth being explicit about which is which:
+
+**1. The `plover` conda environment — on the submit node *and* inside every job.**
+
+`conda activate plover` gives you Snakemake on the submit node. But each submitted job
+*also* runs Snakemake, so Snakemake has to be on `PATH` inside the job too. The bundled
+profiles handle this by exporting your environment to the job:
+
+- **PBS** — `qsub -V` in `profiles/pbs/`. Without `-V` the job starts with a clean
+  environment, cannot find Snakemake, and fails immediately.
+- **SLURM** — `sbatch` exports your environment by default, so nothing extra is needed.
+
+If your site forbids exporting the environment, activate it inside the job instead by
+adding `conda activate plover` to your profile's jobscript.
+
+**2. Your scheduler's own commands.** `qsub`/`qdel` for PBS, `sbatch`/`scancel` for SLURM.
+These come from the cluster, not from conda — if they are not on your `PATH` on the submit
+node, talk to your sysadmin rather than trying to install them.
+
+**3. `mamba`, for building the per-rule environments.** All the profiles set
+`conda-frontend: mamba` because the solves are much faster. `mamba` is included in
+`plover_env.yml`, so activating the environment is enough. Change it to
+`conda-frontend: conda` in your profile if you would rather not use mamba.
+
+**Only for `profiles/mqsub/`:** that profile additionally needs `snakemake_mqsub`,
+`snakemake_mqstat` and `mqsub` on your `PATH`. These are lab-internal tools from the
+`hpc_scripts` collection — **not** a conda package and not installed by anything above. If
+`which snakemake_mqsub` comes back empty, use `profiles/pbs/` instead, which needs only
+plain `qsub`.
 
 ---
 
@@ -256,24 +289,44 @@ in `10_species_tree_generation/<set>/not_enough_species_for_tree.txt`.
 
 ## Running on a cluster
 
-Plover passes `--profile` straight through to Snakemake. Two worked examples ship with the
-repository, and `--profile` accepts a directory path, so you can point at them directly:
+Plover passes `--profile` straight through to Snakemake. Four worked examples ship with
+the repository, and `--profile` accepts a directory path, so you can point at them
+directly without installing anything under `~/.config/snakemake/`.
+
+| Profile | For | Extra tooling needed | Status |
+| ------- | --- | -------------------- | ------ |
+| `profiles/local` | One machine or an interactive session | none | Fine |
+| `profiles/mqsub` | PBS via the mqsub wrapper | `snakemake_mqsub`, `snakemake_mqstat`, `mqsub` | **What Plover is developed against** |
+| `profiles/pbs` | PBS / PBS Pro / OpenPBS with plain `qsub` | none | Untested |
+| `profiles/slurm` | SLURM | none | Untested |
 
 ```bash
+conda activate plover
+
 # Single machine / interactive session
-/path/to/plover/plover --config my_config.yaml \
-  --profile /path/to/plover/profiles/local --cores 16
+./plover --config my_config.yaml --profile profiles/local --cores 16
+
+# PBS via mqsub (edit the queue name in the profile first)
+./plover --config my_config.yaml --profile profiles/mqsub
+
+# Plain PBS
+mkdir -p plover_pbs_logs
+./plover --config my_config.yaml --profile profiles/pbs
 
 # SLURM
 mkdir -p plover_slurm_logs
-/path/to/plover/plover --config my_config.yaml \
-  --profile /path/to/plover/profiles/slurm
+./plover --config my_config.yaml --profile profiles/slurm
 ```
 
-> ⚠ **The SLURM profile is untested.** Plover is developed on a PBS/mqsub cluster. The
-> profile is written from the resource contract below and standard `sbatch` syntax, but it
-> has not been run against a live SLURM scheduler. Submit one small job and inspect it
-> before trusting a long run — a `--dry-run` does not exercise `sbatch` at all.
+> ⚠ **The `pbs` and `slurm` profiles are untested.** Plover is developed against
+> `profiles/mqsub`. The other two are written from the resource contract below and
+> standard `qsub`/`sbatch` syntax, but have not been run against a live scheduler. Submit
+> one small job and inspect it before trusting a long run — a `--dry-run` does not
+> exercise the scheduler at all.
+>
+> The `pbs` and `slurm` profiles also write scheduler logs into `plover_pbs_logs/` and
+> `plover_slurm_logs/`; both `qsub` and `sbatch` fail if those directories do not already
+> exist.
 
 ### The resource contract
 
@@ -402,7 +455,7 @@ snakemake --snakefile /path/to/plover/snakemake_backend.smk \
 
 ## Licence
 
-Copyright (C) 2024-2026 Brett Bacon and contributors.
+Copyright (C) 2024-2026 Brett Babec and contributors.
 
 Plover is free software: you can redistribute it and/or modify it under the terms of the
 GNU General Public License as published by the Free Software Foundation, either version 3

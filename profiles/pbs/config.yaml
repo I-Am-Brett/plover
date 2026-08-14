@@ -1,0 +1,56 @@
+# Example PBS / PBS Pro / OpenPBS profile for Plover.
+#
+# ⚠ UNTESTED against a generic PBS site. Plover is developed against PBS via the mqsub
+# wrapper (see profiles/mqsub/), not bare qsub. Submit one small job and check it before
+# trusting a long run.
+#
+# Usage:
+#   conda activate plover             # required, and see the note on -V below
+#   mkdir -p plover_pbs_logs          # qsub fails if the log directory does not exist
+#   /path/to/plover/plover --config my_config.yaml --profile /path/to/plover/profiles/pbs
+#
+# Needs nothing beyond a working `qsub`/`qdel` and the plover conda environment.
+
+cluster: >-
+  qsub
+  -V
+  -N plover-{rule}
+  -l select=1:ncpus={threads}:mem={resources.mem_mb}mb
+  -l walltime={resources.runtime}:00
+  -o plover_pbs_logs/
+  -e plover_pbs_logs/
+cluster-cancel: qdel
+
+# -V exports your current environment to the job. This matters: the submitted job runs
+#    snakemake itself, so snakemake must be on PATH inside the job. Without -V you would
+#    have to activate the plover environment from inside the job script instead.
+#
+# walltime: Plover declares runtime in whole minutes, and PBS reads `480:00` as
+#    [minutes]:[seconds] — so appending ":00" gives the right wall time.
+#
+# mem: Plover declares mem_mb in megabytes, hence the `mb` suffix.
+
+jobs: 100
+latency-wait: 60
+restart-times: 1
+rerun-incomplete: true
+use-conda: true
+conda-frontend: mamba
+
+default-resources:
+  - mem_mb=4000
+  - runtime=60
+  - gpu=0
+
+# Notes
+# -----
+# * No `cluster-status` script is set, so Snakemake decides a job has finished by watching
+#   for its output files. That works, but a job killed by the scheduler (walltime, memory)
+#   can leave Snakemake waiting. If your site provides a status script, add
+#   `cluster-status: /path/to/script` to make failures surface immediately.
+#
+# * GPUs: only the Foldseek rules request one, and only when `use_gpus: true`. Add
+#   `:ngpus={resources.gpu}` to the select line to route them — but check whether your site
+#   rejects `ngpus=0`, which every other rule would then send.
+#
+# * Queue selection: add `-q your_queue` to the cluster line above.
