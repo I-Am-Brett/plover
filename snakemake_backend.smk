@@ -87,8 +87,17 @@ else:
     raise ValueError("organism_group must be 'bacteria', 'viral' or 'plasmid'")
     exit(1)
 
+# mpi_launcher
+# Prefix used to launch MPI jobs. The thread count is appended, so the default expands to
+# `mpiexec -np 32 generax ...`. Sites with tight SLURM/MPI integration typically want
+# `srun -n`. Set to "" to run the binary directly with no launcher.
+mpi_launcher = config.get('mpi_launcher', 'mpiexec -np')
+if not isinstance(mpi_launcher, str):
+    raise ValueError("mpi_launcher must be a string")
+    exit(1)
+
 # max_chunks
-max_chunks = config.get('max_chunks', 100) 
+max_chunks = config.get('max_chunks', 100)
 if isinstance(max_chunks, int) and max_chunks > 0:
     if max_chunks > 4000:
         print(f"Warning: max_chunks ({max_chunks}) is set to a very high value (> 4000). This may (A). cause memory issues, (B). make Snakemake take a very long time during the initial 'Building DAG of jobs...' step, and (C). become a speed bottleneck if submitting jobs to a HPC cluster")

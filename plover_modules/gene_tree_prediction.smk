@@ -16,7 +16,7 @@ rule align_gene_families:
     threads: min(2, max_cpus)
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 8000, "gene_cluster_reduction_chunk"),
-        runtime = "48h",
+        runtime = 2880,
     benchmark:
         f'{benchmarks_dir}/6_alignments/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
@@ -73,7 +73,7 @@ rule trim_gene_family_alignments:
         f'{benchmarks_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.txt'
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 4000, "gene_cluster_reduction_chunk"),
-        runtime = "48h"
+        runtime = 2880
     shell:
         """
         # Empty (padded) chunk: nothing to do, mark done and exit.
@@ -142,7 +142,7 @@ rule predict_gene_trees:
     threads: lambda wildcards, input: get_threads_chunk(wildcards, input, 0.5, 1, "gene_cluster_reduction_chunk"),
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 54000, 4000, "gene_cluster_reduction_chunk"),
-        runtime = "48h",
+        runtime = 2880,
     benchmark:
         f'{benchmarks_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.txt'
     shell:
@@ -231,7 +231,7 @@ rule validate_gene_trees:
         touch(f'{done_dir}/9_all_gene_trees_made_binary.done')
     resources:
         mem_mb=min(16000, max_mem * 1024),
-        runtime = "16h"
+        runtime = 960
     conda:
         f"{snakemake_envs}/ape_R.yml"
     log:
@@ -248,7 +248,7 @@ rule compress_gene_trees:
         touch(f'{done_dir}/9_all_gene_trees_compressed.done')
     resources:
         mem_mb=min(16000, max_mem * 1024),
-        runtime = "8h"
+        runtime = 480
     conda:
         f"{snakemake_envs}/ape_R.yml"
     params:

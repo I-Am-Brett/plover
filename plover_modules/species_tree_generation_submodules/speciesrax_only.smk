@@ -1,5 +1,11 @@
 from snakemake.workflow import workflow
 
+# SpeciesRax is the only MPI step. The launcher is configurable because sites differ:
+# `mpiexec -np N` works on a single node, while SLURM sites with tight MPI integration
+# usually want `srun -n N`. An empty mpi_launcher runs generax with no launcher at all.
+speciesrax_threads = min(32, max_cpus)
+mpi_prefix = f"{mpi_launcher} {speciesrax_threads}" if mpi_launcher else ""
+
 rule ony_speciesrax_prepare_gene_trees:
     input:
         f'{output_directory}/10_species_tree_generation/genome_lists/'+'set_{disjoint_set}.txt',
@@ -14,7 +20,7 @@ rule ony_speciesrax_prepare_gene_trees:
     benchmark:
         f'{benchmarks_dir}/10_species_tree_generation/'+'{disjoint_set}/only_speciesrax.txt'
     resources:
-        runtime = "8h",
+        runtime = 480,
     run:
         # Read the gene tree names
         with open(params.gene_tree_names, 'r') as f:
@@ -51,12 +57,12 @@ rule only_speciesrax_run_speciesrax:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax'),
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax_families.txt',
     resources:
-        runtime = "48h",
+        runtime = 2880,
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 500, 32000),
     benchmark:
         f'{benchmarks_dir}/10_species_tree_generation/'+'{disjoint_set}/only_speciesrax.txt'
-    threads: min(32, max_cpus)
+    threads: speciesrax_threads
     shell:
         """
-        mpiexec -np {threads} generax --families {params.family_file} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --si-quartet-support --prefix {params.speciesrax_folder} --si-estimate-bl --si-spr-radius 4	
+        {mpi_prefix} generax --families {params.family_file} --strategy SKIP --si-strategy HYBRID --species-tree MiniNJ --rec-model UndatedDTL --per-family-rates --si-quartet-support --prefix {params.speciesrax_folder} --si-estimate-bl --si-spr-radius 4	
         """ 

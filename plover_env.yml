@@ -1,0 +1,14 @@
+# The environment Plover itself runs in. Everything else — the tools each workflow step
+# uses — is built on demand by Snakemake from the files in envs/.
+#
+#   conda env create -f plover_env.yml
+#   conda activate plover
+name: plover
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python>=3.9
+  - snakemake>=7.30,<8
+  - mamba
+  - pyyaml

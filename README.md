@@ -48,10 +48,6 @@ default. Setting `homology_search: fast` uses MMseqs2 alone — much quicker, le
 
 - Linux (x86-64)
 - conda or mamba
-- Snakemake (tested with 7.x)
-
-Plover manages every other dependency itself: each workflow step declares a conda
-environment under [`envs/`](envs/), and Snakemake builds them on first use.
 
 **1. Clone the repository**
 
@@ -60,7 +56,21 @@ git clone https://github.com/wwood/plover.git
 cd plover
 ```
 
-**2. Run setup**
+**2. Create the Plover environment**
+
+```bash
+conda env create -f plover_env.yml
+conda activate plover
+```
+
+This installs Snakemake, pinned to `>=7.30,<8`. **The pin matters.** Snakemake 8 replaced
+the `--cluster` mechanism these profiles use with executor plugins, and Snakemake versions
+below 7.30 handle resource values differently. Plover has not been ported to Snakemake 8.
+
+Everything else — the tools each workflow step uses — is built on demand by Snakemake from
+the files in [`envs/`](envs/).
+
+**3. Run setup**
 
 ```bash
 ./plover --setup
@@ -132,6 +142,7 @@ genome list is one file per line, each prefixed with `- `.
 | `max_chunks` | positive integer | `100` | How many parallel jobs to split each chunked step into. Values above 4000 will warn — very high values slow the DAG build and can bottleneck cluster submission. |
 | `max_cpus` | positive integer | `32` | Ceiling on threads any single rule will request. |
 | `max_mem` | positive integer (GB) | `1000` | Ceiling on memory any single rule will request. |
+| `mpi_launcher` | string | `mpiexec -np` | How to launch the SpeciesRax MPI job. The thread count is appended, giving `mpiexec -np 32 generax ...`. Set to `srun -n` on SLURM sites with tight MPI integration, or `""` to run with no launcher. |
 
 ### Outgroup names
 
@@ -209,23 +220,82 @@ in `10_species_tree_generation/<set>/not_enough_species_for_tree.txt`.
 
 ## Running on a cluster
 
-Plover passes `--profile` straight through to Snakemake, so bring your own
-[Snakemake profile](https://snakemake.readthedocs.io/en/stable/executing/cli.html#profiles):
+Plover passes `--profile` straight through to Snakemake. Two worked examples ship with the
+repository, and `--profile` accepts a directory path, so you can point at them directly:
 
 ```bash
-/path/to/plover/plover --config my_config.yaml --profile my_cluster_profile
+# Single machine / interactive session
+/path/to/plover/plover --config my_config.yaml \
+  --profile /path/to/plover/profiles/local --cores 16
+
+# SLURM
+mkdir -p plover_slurm_logs
+/path/to/plover/plover --config my_config.yaml \
+  --profile /path/to/plover/profiles/slurm
 ```
 
-Without `--profile`, Plover runs locally with `--cores 1` unless you pass `--cores`.
+> ⚠ **The SLURM profile is untested.** Plover is developed on a PBS/mqsub cluster. The
+> profile is written from the resource contract below and standard `sbatch` syntax, but it
+> has not been run against a live SLURM scheduler. Submit one small job and inspect it
+> before trusting a long run — a `--dry-run` does not exercise `sbatch` at all.
+
+### The resource contract
+
+If you are writing your own profile, these are the resources every Plover rule declares.
+Map these four and your scheduler will work:
+
+| Resource | Units | Notes |
+| -------- | ----- | ----- |
+| `threads` | count | Capped by the `max_cpus` config option (default 32). |
+| `mem_mb` | **megabytes** | Mostly computed from input size, capped by `max_mem`. |
+| `runtime` | **whole minutes** | Integers, e.g. `2880` for the 48-hour SpeciesRax step. `sbatch --time` accepts a bare integer as minutes. |
+| `gpu` | count, `0` or `1` | Only ever `1` on the Foldseek structure-search rules, and only when `use_gpus: true`. |
+
+### GPUs
+
+Only the Foldseek rules request a GPU. To route them, add `--gres=gpu:{resources.gpu}` to
+your submit command. Beware that some SLURM builds reject `--gres=gpu:0`, which every
+other rule would send — if yours does, use a separate GPU profile or leave
+`use_gpus: false` and run Foldseek on CPU.
+
+### MPI
+
+SpeciesRax is the only MPI step, and OpenMPI ships inside its conda environment, so
+`mpiexec` works out of the box on a single node. If your site requires tight scheduler
+integration, set `mpi_launcher: "srun -n"` in your Plover config.
+
+### Resource expectations
+
+Plover sizes most jobs from the input, so the numbers below are the ceilings it will ask
+for rather than what it will typically use:
+
+| Step | Time limit requested | Memory |
+| ---- | -------------------- | ------ |
+| Gene prediction | 6 h per chunk | 4 GB floor, scaled by chunk size |
+| MMseqs2 clustering | 8 h | 8 GB floor, ~20× the proteome file |
+| Foldseek search | 48 h | 16 GB floor |
+| Gene alignment and trimming | 8-16 h per chunk | 4 GB floor |
+| Gene tree inference | 16 h per chunk | 4 GB floor |
+| SpeciesRax | 48 h | 32 GB floor, ~500× the gene matrix |
+
+The two that dominate wall clock on a large dataset are the Foldseek structure search
+(skip it with `homology_search: fast`) and SpeciesRax. `max_chunks` controls how finely
+the chunked steps are split — raise it to get more parallelism out of a big cluster, but
+see the note in the option table before going above a few thousand.
+
+### Capping resources on mqsub sites
 
 `--max-resources` caps what individual jobs may request. It is passed to the submission
-wrapper via the `SNAKEMAKE_MQSUB_MAX_RESOURCES` environment variable and only applies if
-your profile uses `mqsub`:
+wrapper via the `SNAKEMAKE_MQSUB_MAX_RESOURCES` environment variable and **only applies if
+your profile uses `mqsub`**:
 
 ```bash
 /path/to/plover/plover --config my_config.yaml --profile my_profile \
   --max-resources mem_mb=500000 runtime=2880
 ```
+
+On other schedulers, cap resources with `max_cpus` and `max_mem` in the Plover config, or
+with your profile's own limits.
 
 Any argument Plover doesn't recognise is forwarded to Snakemake unchanged, so
 `--rerun-incomplete`, `--keep-going` and friends all work.

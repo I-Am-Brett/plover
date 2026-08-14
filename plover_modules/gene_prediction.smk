@@ -9,7 +9,7 @@ rule make_gene_prediction_chunks:
     threads: 1
     resources:
         mem_mb = min(4000, max_mem * 1024),
-        runtime = "1h",
+        runtime = 60,
     params:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',
         gene_prediction_chunks_folder = f'{output_directory}/0_gene_prediction/chunks',
@@ -39,7 +39,7 @@ rule gene_prediction:
     threads: 1
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 16, 4000, "gene_prediction_chunk"),
-        runtime = "6h",
+        runtime = 360,
     log:
         directory(f'{log_dir}/0_gene_prediction/gene_prediction_'+'{gene_prediction_chunk}')
     params:
@@ -123,7 +123,7 @@ rule rename_and_concatenate_proteomes:
         proteome_path = f'{output_directory}/0_gene_prediction/proteomes',
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_crawler(wildcards, input, f"{output_directory}/0_gene_prediction/proteomes", ".faa", 50, 4000),
-        runtime = "5h",
+        runtime = 300,
     log:
         f'{log_dir}/1_rename_and_concatenate_proteomes.log'
     conda:

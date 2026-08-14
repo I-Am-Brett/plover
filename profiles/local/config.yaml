@@ -1,0 +1,20 @@
+# Example profile for running Plover on a single machine — a workstation, a login node
+# you have permission to compute on, or an interactive cluster session.
+#
+# Usage:
+#   /path/to/plover/plover --config my_config.yaml \
+#     --profile /path/to/plover/profiles/local --cores 16
+#
+# Pass --cores explicitly: the Plover wrapper defaults to a single core, which will make
+# a real run take a very long time.
+#
+# Set max_cpus and max_mem in your Plover config to match the machine, otherwise rules
+# will request up to the defaults (32 threads, 1000 GB) and Snakemake will refuse to run
+# anything that doesn't fit.
+
+latency-wait: 5
+restart-times: 0
+rerun-incomplete: true
+use-conda: true
+conda-frontend: mamba
+printshellcmds: true

@@ -26,7 +26,7 @@ checkpoint prepare_genome_list:
     conda:
         f"{snakemake_envs}/plover_scripts.yml"
     resources:
-        runtime = "8h",
+        runtime = 480,
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 150, 4000),
     log:
         f"{log_dir}/10_species_tree_generation/prepare_genome_list.log"
@@ -53,7 +53,7 @@ checkpoint count_species_per_disjoint_set:
         count_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/species_count.txt',
         done_file = touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/species_count.done'),
     resources:
-        runtime = "3h",
+        runtime = 180,
     run:
         # Count the number of species in the disjoint set
         with open(input[0], 'r') as f:
@@ -120,7 +120,7 @@ rule annotate_final_tree:
     conda:
         f"{snakemake_envs}/plover_scripts.yml"
     resources:
-        runtime = "1d",
+        runtime = 1440,
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
     log:
         f'{log_dir}/11_annotate_tree/'+'{disjoint_set}_annotate_tree.log',

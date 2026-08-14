@@ -1,0 +1,51 @@
+# Example SLURM profile for Plover.
+#
+# ⚠ UNTESTED: Plover is developed on a PBS/mqsub cluster. This profile is written from
+# Plover's resource contract (see README) and standard sbatch syntax, but it has not been
+# run against a live SLURM scheduler. Check the first submission before trusting a long
+# run — `--profile ... --dry-run` will not exercise sbatch, so submit one small job and
+# inspect it.
+#
+# Usage:
+#   mkdir -p plover_slurm_logs        # sbatch fails if the log directory does not exist
+#   /path/to/plover/plover --config my_config.yaml --profile /path/to/plover/profiles/slurm
+#
+# `--profile` takes a directory path, so you can point at this directory directly without
+# installing it under ~/.config/snakemake/.
+
+cluster: >-
+  sbatch
+  --parsable
+  --job-name=plover-{rule}
+  --cpus-per-task={threads}
+  --mem={resources.mem_mb}M
+  --time={resources.runtime}
+  --output=plover_slurm_logs/{rule}-%j.out
+  --error=plover_slurm_logs/{rule}-%j.err
+cluster-cancel: scancel
+
+# Plover declares runtime in whole minutes, which sbatch accepts directly as --time.
+# mem_mb is megabytes, hence the M suffix above.
+
+jobs: 100
+latency-wait: 60
+restart-times: 1
+rerun-incomplete: true
+use-conda: true
+conda-frontend: mamba
+
+default-resources:
+  - mem_mb=4000
+  - runtime=60
+  - gpu=0
+
+# GPU jobs
+# --------
+# Only the Foldseek structure-search rules request a GPU, and only when the config sets
+# `use_gpus: true`. To route those to a GPU partition, add to the cluster line above:
+#
+#   --gres=gpu:{resources.gpu}
+#
+# Note that some SLURM builds reject `--gres=gpu:0`, which is what every non-GPU rule
+# would send. If yours does, keep this profile GPU-free and make a second profile
+# directory for GPU runs, or set `use_gpus: false` and let Foldseek run on CPU.
