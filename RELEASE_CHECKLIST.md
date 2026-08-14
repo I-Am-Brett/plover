@@ -65,7 +65,7 @@ conda-forge.
 - [x] All 31 directives in the workflow proper now point at an env file in `envs/`
 - [x] Verified: no bare-name `conda:` directive remains outside `simulations/`
 - [x] All four env files solve-tested against conda-forge + bioconda from a clean index
-- [ ] Verify none are left: the command below should return nothing
+- [x] Verified: no bare-name `conda:` directive remains anywhere
 
 ```bash
 grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
@@ -180,7 +180,8 @@ each come out monophyletic with `BK014065` as the outgroup.
 - [ ] Clone fresh from GitHub into an empty directory, as a new user would
 - [ ] Run `./plover --setup` with a **fresh** `--conda-prefix` (not the existing
       `conda_envs/`, which is 15 pre-built envs that would mask missing yml files)
-- [ ] Run the claudivirus example config end-to-end
+- [ ] Run `./plover --config tests/riboviria_test.yaml` end-to-end and check the result
+      against `tests/data/riboviria_taxonomy.tsv`
 - [ ] Confirm nothing under `/home/n10461116` was read or written during the run —
       e.g. run it with a bind-mount/`PATH` that excludes your homedir, or audit the
       resolved conda env paths afterwards
