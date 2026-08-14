@@ -51,6 +51,7 @@ rule symlink_mmseqs2:
         f'{done_dir}/2_shared_genes_detection/mmseqs2.done'
     output:
         done=touch(f'{done_dir}/3_final_homolog_clusters_symlink_mmseqs2.done'),
+        orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
     params:
         orthology_source = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',

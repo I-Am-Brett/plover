@@ -10,7 +10,11 @@ import warnings
 ################################
 
 # output_directory
-output_directory = os.path.join(config['output_directory'])
+# Resolved to an absolute path. Several rules build symlinks whose target lives inside the
+# output directory while the link itself does too, so a relative output_directory produced
+# a link pointing at <output_dir>/<output_dir>/... - dangling, and only noticed later when
+# something tried to read through it.
+output_directory = os.path.abspath(config['output_directory'])
 os.makedirs(output_directory, exist_ok=True)
 
 # nucleotides

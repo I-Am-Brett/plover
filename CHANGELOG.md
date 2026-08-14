@@ -59,6 +59,12 @@ making Plover installable and runnable by someone other than its author.
 
 ### Fixed
 
+- A relative `output_directory` produced a dangling `3_final_homolog_clusters.tsv`
+  symlink. The link is written inside the output directory but pointed at a path relative
+  to it, so it resolved to `<output_dir>/<output_dir>/...`. `output_directory` is now
+  resolved to an absolute path. `symlink_mmseqs2` also now declares the symlink as an
+  output, as `symlink_full` already did, so Snakemake notices if it goes missing.
+
 - `--dry-run` aborted before listing any jobs. The memory- and thread-sizing helpers called
   `os.path.getsize` on files that do not exist during a dry run; they now fall back to
   their defaults.
