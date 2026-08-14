@@ -139,14 +139,16 @@ rules, so `use_gpus` now only affects the foldseek PLM search.
 
 ---
 
-## Phase 5 — Example configs and test data
+## Phase 5 — Example configs and test data — **DONE**
 
 - [x] Removed `configs/` and `draft.yaml`
-- [x] Removed `tests/data/claudivirus/` — `.faa` proteomes, unusable against a workflow
-      that takes nucleotide input
-- [ ] **Waiting on replacement test genomes.** Small viral `.fna` files are needed before
-      Phase 7 can run at all
-- [ ] Add an example config once there is test data to point it at
+- [x] Removed the unusable `.faa` claudivirus proteomes
+- [x] Added `tests/data/riboviria/` — 19 RNA phage genomes (14 KB), recovered from the
+      Oct 2024 positive-control run
+- [x] Added `tests/data/riboviria_taxonomy.tsv` — full ICTV lineages for all 19
+- [x] Added `tests/riboviria_test.yaml`, a runnable config with relative paths
+- [x] Fixed outgroup validation, which compared the outgroup against file paths and so
+      could never match the documented organism-name form
 
 ---
 
@@ -170,6 +172,10 @@ rules, so `use_gpus` now only affects the foldseek PLM search.
 ## Phase 7 — The acceptance gate
 
 Everything above is predicted from reading the code. This is what confirms it.
+
+Test data now exists, so this is unblocked. `./plover --config tests/riboviria_test.yaml`
+is the run to make, and it is a positive control: Atkinsviridae and Fiersviridae should
+each come out monophyletic with `BK014065` as the outgroup.
 
 - [ ] Clone fresh from GitHub into an empty directory, as a new user would
 - [ ] Run `./plover --setup` with a **fresh** `--conda-prefix` (not the existing
