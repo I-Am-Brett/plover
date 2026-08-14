@@ -6,6 +6,9 @@ import warnings
 simulations_output = config['simulations_output']
 iterations_to_run = config.get('iterations', 100)
 
+# Plover's env files live one level up from this snakefile.
+snakemake_envs = os.path.join(os.path.dirname(workflow.basedir), 'envs')
+
 
 rule all:
     input:
@@ -18,7 +21,7 @@ checkpoint prepare_ALF_parameters:
         folder = directory(f"{simulations_output}/iterations"),
         prepare_params_done = touch(f"{simulations_output}/done/prepare_ALF_parameters.done"),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     log:
         f"{simulations_output}/log/prepare_ALF_parameters.log"
     resources:
@@ -30,7 +33,7 @@ checkpoint prepare_ALF_parameters:
         output_folder = f"{simulations_output}",
     shell:
         """
-        pypy /home/n10461116/work/Brett/4_PositiveControls/simulated/create_output_parameters.py --output {params.output_folder} --draft-params {input.draft_alf_parameters}  --randomise-params --iterations {params.iterations}
+        python /home/n10461116/work/Brett/4_PositiveControls/simulated/create_output_parameters.py --output {params.output_folder} --draft-params {input.draft_alf_parameters}  --randomise-params --iterations {params.iterations}
         """
 
 def detect_ALF_iterations(wildcards):
@@ -45,7 +48,7 @@ checkpoint ALF:
         ALF_working_folder = directory(f"{simulations_output}/iterations/"+"{iteration}/ALF/test_simulation"),
         done = touch(f"{simulations_output}/done/iterations/"+"{iteration}/ALF.done"),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     log:
         f"{simulations_output}/log/iterations/"+"{iteration}/ALF.log"
     resources:
@@ -77,7 +80,7 @@ rule prepare_genes:
         done = touch(f"{simulations_output}/done/iterations/"+"{iteration}/prepare_genes.done"),
         #done2 = touch(f"{simulations_output}/iterations/"+"{iteration}/plover/plover_metadata/done/1_proteomes.done"),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     log:
         f"{simulations_output}/log/iterations/"+"{iteration}/prepare_genes.log"
     resources:
@@ -91,8 +94,8 @@ rule prepare_genes:
     shell:
         """
         mkdir -p {params.plover_folder}
-        pypy /home/n10461116/git/plover/bin/predict_genes/rename_proteomes.py --proteome-files {params.genes_dir} > {params.output} 2> {log}
-        pypy /home/n10461116/work/Brett/4_PositiveControls/simulated/fake_plover_config.py --output {params.plover_folder} 
+        python /home/n10461116/git/plover/bin/predict_genes/rename_proteomes.py --proteome-files {params.genes_dir} > {params.output} 2> {log}
+        python /home/n10461116/work/Brett/4_PositiveControls/simulated/fake_plover_config.py --output {params.plover_folder} 
         """
 
 rule run_plover:

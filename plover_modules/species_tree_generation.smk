@@ -29,7 +29,7 @@ checkpoint prepare_genome_list:
         original_matrix = f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv',
         frankenstein_folder = f'{output_directory}/10_species_tree_generation',
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     resources:
         runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 150, 4000),
@@ -42,7 +42,7 @@ checkpoint prepare_genome_list:
         """
         mkdir -p {params.frankenstein_folder}
         mkdir -p {output.genome_list_folder}
-        pypy {prepare_genome_list_py} --gene-trees {params.gene_trees_file} --gene-names {params.gene_trees_names} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --frankenstein-folder {params.frankenstein_folder} &> {log}
+        python {prepare_genome_list_py} --gene-trees {params.gene_trees_file} --gene-names {params.gene_trees_names} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --frankenstein-folder {params.frankenstein_folder} &> {log}
         """
 
 def detect_disjoint_sets(wildcards):
@@ -123,7 +123,7 @@ rule annotate_final_tree:
         genome_list = f'{output_directory}/10_species_tree_generation/genome_lists/'+'set_{disjoint_set}.txt',
         bad_length = 0,
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     resources:
         runtime = "1d",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
@@ -139,7 +139,7 @@ rule annotate_final_tree:
             exit 0
         fi
         mkdir -p {params.output_tree_folder}
-        pypy {annotate_tree_py} --species-tree {params.species_tree} --output {params.output_tree} --gene-trees {params.gene_trees} --gene-names {params.gene_names} --genome-list {params.genome_list} --bad-length {params.bad_length} &> {log}
+        python {annotate_tree_py} --species-tree {params.species_tree} --output {params.output_tree} --gene-trees {params.gene_trees} --gene-names {params.gene_names} --genome-list {params.genome_list} --bad-length {params.bad_length} &> {log}
         """
 
 rule disjoint_sets_done:

@@ -196,7 +196,7 @@ rule prepare_plm_clusters:
     output:
         done = touch(f"{done_dir}/2_shared_genes_detection/plm_clusters.done"),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     params:
         starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         plm_clusters = f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv',
@@ -225,7 +225,7 @@ rule evaluate_hmms_to_make:
     output:
         hmm_chunks = expand(f"{output_directory}/2_shared_genes_detection/hmms/chunks/chunk_{{n}}.txt", n=range(max_chunks)),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     threads: 1
     resources:
         mem_mb = min(4000, max_mem * 1024),
@@ -408,7 +408,7 @@ rule reformat_clusters:
         output_clusters = f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv',
         done=touch(f'{done_dir}/2_shared_genes_detection/full_clustering.done'),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     params:
         starting_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
         hmms_dir = f"{output_directory}/2_shared_genes_detection/hmms/",

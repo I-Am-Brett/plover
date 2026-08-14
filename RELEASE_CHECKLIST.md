@@ -34,14 +34,15 @@ Each needs an `envs/*.yml` in the repo and the directive changed to
 
 ### Author the missing env files
 
-- [ ] `envs/pypy.yml` — **13 rules depend on this**, and it needs a decision first.
-      `~/e/pypy` is PyPy 3.9 with the entire scientific stack **pip-installed** on top:
-      pandas 2.1.4, polars 1.12.0, tqdm 4.66.4, biopython 1.84, ete3 3.1.3, numpy 1.26.4,
-      scipy 1.12.0 — none of it in `conda-meta`, so `conda env export` does not capture it.
-      Four rules (`reduce_cluster_count_choosing`, `explode_chosen_genes`,
-      `prepare_plm_clusters`, `reformat_clusters`) run scripts importing those packages.
-      Either reproduce it faithfully (conda `pypy` + a pinned `pip:` block) or consolidate
-      onto CPython in one `envs/plover_scripts.yml` shared with the `pandas` rule.
+- [x] `envs/plover_scripts.yml` — replaces both `pypy` (13 rules) and `pandas` (1 rule).
+      **PyPy has been dropped in favour of CPython 3.11.** `~/e/pypy` was PyPy 3.9 with the
+      whole scientific stack pip-installed on top (invisible to `conda env export`), which
+      would have meant shipping a `pip:` block that builds wheels against PyPy on the
+      user's machine. All `pypy` shell invocations are now `python`.
+      Packages pinned from what the scripts actually import: biopython, ete3, networkx,
+      numpy, pandas, polars, scipy, tqdm.
+      **Watch for:** the 13 rules lose the PyPy JIT. If any of the big cluster-processing
+      scripts turn out to be materially slower, that's why.
 - [x] `envs/foldseek.yml` — 5 rules — `foldseek=10.941cd33`
 - [x] `envs/pythonhmmer.yml` — 4 rules — `hmmer=3.4`, `famsa=2.4.1`, `parallel`
       (no Python in this env despite the name; its rules only call binaries)
@@ -62,15 +63,11 @@ conda-forge.
 
 ### Repoint the directives
 
-- [ ] `plover_modules/gene_cluster_reduction.smk` — lines 41, 63
-- [ ] `plover_modules/gene_prediction.smk` — lines 8, 39
-- [ ] `plover_modules/homology_detection.smk` — line numbers shifted after the EMPATHI
-      removal; re-derive with the grep below (12 sites remain in this file)
-- [ ] `plover_modules/setup.smk` — line 35
-- [ ] `plover_modules/species_tree_generation.smk` — lines 32, 126
-- [ ] `plover_modules/species_tree_generation_submodules/progressive_subtrees.smk` —
-      lines 7, 39, 59, 79, 98, 134, 157, 175, 202, 258
-- [ ] `plover_modules/species_tree_generation_submodules/speciesrax_only.smk` — line 49
+- [x] 29 of 31 directives now point at an env file in `envs/`
+- [ ] The last 2 are the `"Plover"` rooting rules in `progressive_subtrees.smk`
+      (lines 79 and 175) plus one in `simulations/simulations.smk` — all blocked on
+      Phase 3, since the rules themselves are broken
+- [x] All four env files solve-tested against conda-forge + bioconda from a clean index
 - [ ] Verify none are left: the command below should return nothing
 
 ```bash

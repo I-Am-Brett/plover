@@ -5,7 +5,7 @@ rule make_gene_prediction_chunks:
         gene_prediction_chunks = expand(f'{output_directory}/0_gene_prediction/chunks/chunk_{{n}}.txt', n=range(max_chunks)),
         gene_prediction_chunks_done = touch(f'{done_dir}/0_gene_prediction/chunks.done'),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     threads: 1
     resources:
         mem_mb = min(4000, max_mem * 1024),

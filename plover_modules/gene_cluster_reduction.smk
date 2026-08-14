@@ -9,7 +9,7 @@ rule reduce_cluster_count_choosing:
         chosen_paths=f'{output_directory}/4_reduce_gene_families/orthology_clusters_subset',
         done=touch(f"{done_dir}/4_reduce_gene_families.done"),
     conda:
-        f"pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     log:
         f'{log_dir}/4_reduce_gene_families.log'
     resources:
@@ -24,7 +24,7 @@ rule reduce_cluster_count_choosing:
         f'{benchmarks_dir}/4_reduce_gene_families.txt'
     shell:
         """
-        pypy {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} {hosts_argument} {markers_argument} 2> {log}
+        python {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} {hosts_argument} {markers_argument} 2> {log}
         """
 
 rule explode_chosen_genes:
@@ -38,7 +38,7 @@ rule explode_chosen_genes:
         proteomes = f"{output_directory}/1_proteomes.fasta",
         clusters = f"{output_directory}/3_final_homolog_clusters.tsv",
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     log:
         f'{log_dir}/5_chosen_shared_genes/explode.log'
     resources:
@@ -60,7 +60,7 @@ rule make_gene_cluster_reduction_chunks:
         gene_cluster_reduction_chunks = expand(f"{output_directory}/5_chosen_shared_genes/chunks/chunk_{{n}}.txt", n=range(max_chunks)),
         gene_cluster_reduction_chunks_done = touch(f"{done_dir}/5_chosen_shared_genes/chunks.done"),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     threads: 1
     resources:
         mem_mb = min(16000, max_mem * 1024),

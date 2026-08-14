@@ -4,7 +4,7 @@ rule cluster_sister_species:
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/cluster_sister_species.done'),
     conda:
-        "pandas"
+        f"{snakemake_envs}/plover_scripts.yml"
     resources:
         runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 15, 4000),
@@ -36,7 +36,7 @@ rule prepare_gene_trees_backbone:
         backbone_species = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/sister_species/sister_species_representatives.csv',
         species = f'{output_directory}/10_species_tree_generation/'+'genome_lists/set_{disjoint_set}.txt',
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     resources:
         runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000), 
@@ -47,7 +47,7 @@ rule prepare_gene_trees_backbone:
         """
         mkdir -p {params.gene_tree_output_dir}
         mkdir -p {params.family_output_dir}
-        pypy {prepare_gene_trees_py} --clusters {params.backbone_species} --output-families {params.family_output_dir} --output-genes {params.gene_tree_output_dir} --genes {params.genes_file} --type {params.gene_preparation_type} --genes-key {params.genes_names} --species {params.species} &> {log}
+        python {prepare_gene_trees_py} --clusters {params.backbone_species} --output-families {params.family_output_dir} --output-genes {params.gene_tree_output_dir} --genes {params.genes_file} --type {params.gene_preparation_type} --genes-key {params.genes_names} --species {params.species} &> {log}
         """
 
 rule run_speciesrax_backbone:
@@ -95,7 +95,7 @@ rule identify_subclades:
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/identify_subclades.done'),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     resources:
         runtime = "2h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
@@ -113,7 +113,7 @@ rule identify_subclades:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/genome_list.txt',
     shell:
         """
-        pypy {identify_subclades_py} --gene-trees {params.gene_trees} --gene-names {params.gene_names} --genome-list {params.genome_list} --maximum {params.maximum_sp} --sisters {params.sister_species} --reps {params.reps} --backbone {params.speciesrax_tree} --output-clades {params.output_clades} --output-tree {params.output_tree} &> {log}
+        python {identify_subclades_py} --gene-trees {params.gene_trees} --gene-names {params.gene_names} --genome-list {params.genome_list} --maximum {params.maximum_sp} --sisters {params.sister_species} --reps {params.reps} --backbone {params.speciesrax_tree} --output-clades {params.output_clades} --output-tree {params.output_tree} &> {log}
         """
 
 checkpoint prepare_subclade_gene_trees:
@@ -131,7 +131,7 @@ checkpoint prepare_subclade_gene_trees:
         family_output = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/families/subclades',
         species = f'{output_directory}/10_species_tree_generation/'+'genome_lists/set_{disjoint_set}.txt',
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     resources:
         runtime = "8h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 20, 4000),
@@ -140,7 +140,7 @@ checkpoint prepare_subclade_gene_trees:
     shell:
         """
         mkdir -p {params.family_output}
-        pypy {prepare_gene_trees_py} --clusters {params.clusters_file} --species {params.species} --output-families {params.family_output} --output-genes {params.gene_tree_output_folder} --genes {params.gene_trees} --type {params.gene_trees_frank_type} --genes-key {params.gene_trees_names} &> {log}
+        python {prepare_gene_trees_py} --clusters {params.clusters_file} --species {params.species} --output-families {params.family_output} --output-genes {params.gene_tree_output_folder} --genes {params.gene_trees} --type {params.gene_trees_frank_type} --genes-key {params.gene_trees_names} &> {log}
         """
 
 def detect_subclade_family_files(wildcards):
@@ -199,7 +199,7 @@ rule combine_subclades:
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/combine_subclades.done'),
     conda:
-        "pypy"
+        f"{snakemake_envs}/plover_scripts.yml"
     resources:
         runtime = "2h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 10, 4000),
@@ -211,7 +211,7 @@ rule combine_subclades:
         f'{log_dir}/10_species_tree_generation/'+'{disjoint_set}/combine_subclades.log',
     shell:
         """
-        pypy {frankenstein_py} --input {params.species_tree_folder} --backbone {params.tree_backbone} --output {params.output_file} &> {log}
+        python {frankenstein_py} --input {params.species_tree_folder} --backbone {params.tree_backbone} --output {params.output_file} &> {log}
         """
 
 rule prepare_families_file_for_final_support:

@@ -1,0 +1,15 @@
+name: plover_scripts
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - biopython=1.84
+  - ete3=3.1.3
+  - networkx=3.2.1
+  - numpy=1.26.4
+  - pandas=2.1.4
+  - polars=1.12.0
+  - scipy=1.12.0
+  - tqdm=4.66.4
+  - parallel
