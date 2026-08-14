@@ -236,10 +236,19 @@ benchmarks_dir = f'{output_directory}/plover_metadata/benchmarks'
 create_chunks = f'{snakemake_dir}/misc/make_chunks.py'
 
 def get_largest_size(chunk_filepath, specific_file=None):
+    # Returns 0 if the chunk file or anything it lists is not on disk yet, so that callers
+    # fall back to their default. This happens during `--dry-run`, where none of the
+    # upstream outputs exist. Letting the FileNotFoundError escape leaves Snakemake with a
+    # <TBD> resource, which its scheduler then fails to compare against an integer.
     largest_size = 0
+    if not os.path.exists(chunk_filepath):
+        return largest_size
     with open(chunk_filepath, 'r') as f:
         for line in f:
-            current_size = os.path.getsize(f"{line.strip()}{specific_file}" if specific_file else line.strip())
+            target = f"{line.strip()}{specific_file}" if specific_file else line.strip()
+            if not target or not os.path.exists(target):
+                continue
+            current_size = os.path.getsize(target)
             if current_size > largest_size:
                 largest_size = current_size
     return largest_size
@@ -281,7 +290,14 @@ def get_mem_mb_crawler(wildcards, input, root_path, extension, multiplier, defau
     return current_mem
 
 def get_mem_mb_single_file(wildcards, input, filepath, multiplier, default):
-    # Identify how much RAM is needed for this particular chunk
+    # Identify how much RAM is needed for this particular chunk.
+    # Several rules size themselves from a file that is not among their own inputs, which
+    # does not exist yet during a dry run. Snakemake only defers a missing file to <TBD>
+    # when it IS an input, and otherwise re-raises, which used to abort `--dry-run`
+    # entirely. Fall back to the default: by the time the job is actually scheduled its
+    # dependencies have run and the file is there, so real runs still size correctly.
+    if not os.path.exists(filepath):
+        return min(default, max_mem * 1024)
     current_size = os.path.getsize(filepath)
     # Return the (largest_size * {multiplier}) rounded up to the next GB (in MB), or {default} MB, whichever is larger
     required_mb = max(int(math.ceil((current_size * multiplier) / (1024 * 1024))), default)

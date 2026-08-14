@@ -154,7 +154,7 @@ genome list is one file per line, each prefixed with `- `.
 | `output_directory` | path | Where all Plover results are written. Created if it doesn't exist. |
 | `nucleotides` | list of paths | Your input genomes, one `.fna` per line. |
 | `organism_group` | `bacteria`, `viral`, `plasmid` | What kind of organisms these are. `bacteria` and `plasmid` are treated the same internally. |
-| `min_genes` | positive integer | Minimum number of shared genes to keep for each pair of species. See [below](#min_genes) — this is the option worth thinking hardest about. |
+| `min_genes` | positive integer, or `all` | Minimum number of shared genes to keep for each pair of species. See [below](#min_genes) — this is the option worth thinking hardest about. |
 
 ### Optional
 
@@ -200,8 +200,8 @@ Rules of thumb:
 - **More genes is more signal, at the cost of runtime.**
 - **Bacteria and eukaryotes** share many genes — 50 or 100 is reasonable.
 - **Viruses** often have very few genes; 3 or 4 is usually enough.
-- **To use every available gene**, set an absurdly high number such as `1000000`. Plover
-  keeps whatever is available when it can't reach the threshold.
+- **To use every available gene**, set `min_genes: all`. Plover keeps whatever is
+  available when it can't reach the threshold, so this simply never stops early.
 
 There is no universally right answer — it depends on your organisms.
 

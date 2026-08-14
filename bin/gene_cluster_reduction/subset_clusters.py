@@ -326,10 +326,29 @@ def write_outputs(genes_to_use_final, og_matrix, species, genes, reduce_output_d
 
 
 # MAIN
+# `min_genes: all` in the Plover config reaches this script as the literal string "all".
+# The set-cover loop compares min_covers numerically and stops on its own once no gene adds
+# coverage, so a very large threshold means "keep every gene that contributes" - the same
+# behaviour as passing a deliberately huge integer.
+ALL_GENES = 2 ** 31 - 1
+
+
+def min_covers_type(value):
+    if str(value).strip().lower() == 'all':
+        return ALL_GENES
+    try:
+        parsed = int(value)
+    except (TypeError, ValueError):
+        raise argparse.ArgumentTypeError(f"--min-covers must be an integer or 'all', got {value!r}")
+    if parsed <= 0:
+        raise argparse.ArgumentTypeError(f"--min-covers must be a positive integer or 'all', got {value!r}")
+    return parsed
+
+
 if __name__ == '__main__':
     parent_parser = argparse.ArgumentParser()
     parent_parser.add_argument('--cluster-file', help='orthology file location', required=True)
-    parent_parser.add_argument('--min-covers', help='Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes', type=int, required=True)
+    parent_parser.add_argument('--min-covers', help="Do the set cover problem this many times, ensuring that, if possible, there is at least this many genes linking the entire set of genomes. Pass 'all' to keep every available gene.", type=min_covers_type, required=True)
     parent_parser.add_argument('--output-directory', help='where to save the results', default = "")
     parent_parser.add_argument('--max-mem', help='maximum amount of RAM (in GB) to use when loading the pairwise cooccurrence matrix', type=float, default=100)
     parent_parser.add_argument('--multi-copy', help='if true, will not remove multi-copy genes from the matrix', required=True, choices=["True", "False"])
