@@ -52,7 +52,7 @@ default. Setting `homology_search: fast` uses MMseqs2 alone — much quicker, le
 **1. Clone the repository**
 
 ```bash
-git clone https://github.com/wwood/plover.git
+git clone https://github.com/I-Am-Brett/plover.git
 cd plover
 ```
 
@@ -62,23 +62,6 @@ cd plover
 conda env create -f plover_env.yml
 conda activate plover
 ```
-
-> ### ⚠ Plover must be run from this environment
->
-> `conda activate plover` before **every** Plover run. Plover checks the Snakemake version
-> on startup and refuses to run outside `>=7.30,<8`, so you will get a clear error rather
-> than a confusing failure halfway through — but it is on you to activate it.
->
-> The pins are not arbitrary. Snakemake 8 removed the `--cluster` mechanism Plover's
-> profiles depend on, and versions below 7.30 handle resource values differently. Python
-> is pinned below 3.12 for a subtler reason: 3.12 changed f-string tokenisation (PEP 701),
-> and Snakemake 7 rebuilds each workflow file from its token stream, so on 3.12+ every
-> `{expression}` inside an f-string comes back space-padded. That silently corrupts every
-> path Plover builds, and surfaces as a missing file with a doubled directory in its path.
-> Plover checks both versions at startup and refuses to run outside the supported range.
-
-Everything else — the tools each workflow step uses — is built on demand by Snakemake from
-the files in [`envs/`](envs/).
 
 **3. Run setup**
 
