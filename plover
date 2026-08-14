@@ -136,6 +136,25 @@ elif [[ "$SNAKEMAKE_MAJOR" -ne 7 ]] || [[ "$SNAKEMAKE_MINOR" -lt 30 ]]; then
     exit 1
 fi
 
+# Snakemake 7 rebuilds each .smk file from its token stream, and Python 3.12 changed
+# f-string tokenisation (PEP 701). On 3.12+ every {expression} inside an f-string comes
+# back space-padded, silently corrupting every path the workflow builds. Catch it here
+# rather than letting it surface as a baffling "no such file" on a doubled path.
+PYTHON_MAJOR=$(python -c 'import sys; print(sys.version_info[0])' 2>/dev/null)
+PYTHON_MINOR=$(python -c 'import sys; print(sys.version_info[1])' 2>/dev/null)
+
+if [[ "$PYTHON_MAJOR" =~ ^[0-9]+$ ]] && [[ "$PYTHON_MINOR" =~ ^[0-9]+$ ]]; then
+    if [[ "$PYTHON_MAJOR" -gt 3 ]] || { [[ "$PYTHON_MAJOR" -eq 3 ]] && [[ "$PYTHON_MINOR" -ge 12 ]]; }; then
+        echo "Error: Plover requires Python <3.12, but found $PYTHON_MAJOR.$PYTHON_MINOR."
+        echo ""
+        echo "Snakemake 7 mis-parses f-strings on Python 3.12 and later, which corrupts"
+        echo "every path Plover builds. The failure looks like a missing file with a"
+        echo "doubled directory in its path."
+        environment_help
+        exit 1
+    fi
+fi
+
 # Build max-resource caps for submit wrapper
 MAX_RESOURCES_ENV=""
 if [[ -n "$MAX_RESOURCES_RAW" ]]; then

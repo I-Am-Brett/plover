@@ -69,10 +69,13 @@ conda activate plover
 > on startup and refuses to run outside `>=7.30,<8`, so you will get a clear error rather
 > than a confusing failure halfway through — but it is on you to activate it.
 >
-> The pin is not arbitrary. Snakemake 8 removed the `--cluster` mechanism Plover's
-> profiles depend on, and versions below 7.30 handle resource values differently, which
-> silently produces wrong job submissions rather than an error. Plover has not been ported
-> to Snakemake 8.
+> The pins are not arbitrary. Snakemake 8 removed the `--cluster` mechanism Plover's
+> profiles depend on, and versions below 7.30 handle resource values differently. Python
+> is pinned below 3.12 for a subtler reason: 3.12 changed f-string tokenisation (PEP 701),
+> and Snakemake 7 rebuilds each workflow file from its token stream, so on 3.12+ every
+> `{expression}` inside an f-string comes back space-padded. That silently corrupts every
+> path Plover builds, and surfaces as a missing file with a doubled directory in its path.
+> Plover checks both versions at startup and refuses to run outside the supported range.
 
 Everything else — the tools each workflow step uses — is built on demand by Snakemake from
 the files in [`envs/`](envs/).
@@ -282,7 +285,7 @@ directly without installing anything under `~/.config/snakemake/`.
 | Profile | For | Extra tooling needed | Status |
 | ------- | --- | -------------------- | ------ |
 | `profiles/local` | One machine or an interactive session | none | Fine |
-| `profiles/mqsub` | PBS via the mqsub wrapper | `snakemake_mqsub`, `snakemake_mqstat`, `mqsub` | **What Plover is developed against** |
+| `profiles/mqsub` | PBS via the mqsub wrapper | `snakemake_mqsub`, `snakemake_mqstat`, `mqsub` | **For internal use only** |
 | `profiles/pbs` | PBS / PBS Pro / OpenPBS with plain `qsub` | none | Untested |
 | `profiles/slurm` | SLURM | none | Untested |
 
@@ -450,3 +453,12 @@ of the License, or (at your option) any later version.
 Plover is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
 without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
 See the [GNU General Public License](LICENSE) for more details.
+
+
+---
+
+## AI Declaration
+
+ChatGPT was used during Plover's development to assist with coding (2024-early 2026).
+
+Since ~May 2026, Claude has been used to help with Plover's coding and general maintenance.

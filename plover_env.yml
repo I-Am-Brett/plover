@@ -3,12 +3,18 @@
 #
 #   conda env create -f plover_env.yml
 #   conda activate plover
+#
+# The Python pin is not cosmetic. Python 3.12 changed how f-strings are tokenised
+# (PEP 701), and Snakemake 7's parser rebuilds each .smk file from its token stream. On
+# 3.12+ every {expression} inside an f-string comes back space-padded, which silently
+# corrupts every path the workflow builds. Snakemake 8 fixed this, but Plover is not
+# ported to 8 yet, so Python must stay below 3.12.
 name: plover
 channels:
   - conda-forge
   - bioconda
 dependencies:
-  - python>=3.9
+  - python>=3.9,<3.12
   - snakemake>=7.30,<8
   - mamba
   - pyyaml

@@ -17,8 +17,11 @@ making Plover installable and runnable by someone other than its author.
 - Pipeline diagram and a rewritten README: installation, a worked minimal config, full
   required/optional option tables with defaults, an outputs map, cluster guidance and
   troubleshooting.
-- `plover_env.yml`, pinning Snakemake to `>=7.30,<8`. The `plover` wrapper now checks the
-  Snakemake version at startup and refuses to run outside that range.
+- `plover_env.yml`, pinning Snakemake to `>=7.30,<8` and Python to `>=3.9,<3.12`. The
+  `plover` wrapper checks both at startup and refuses to run outside those ranges. The
+  Python pin matters: 3.12 changed f-string tokenisation (PEP 701) and Snakemake 7 rebuilds
+  each workflow file from its token stream, so on 3.12+ every `{expression}` in an f-string
+  comes back space-padded, corrupting every path the workflow builds.
 - Four example Snakemake profiles: `profiles/local/`, `profiles/mqsub/` (PBS via the
   mqsub wrapper, what Plover is developed against), `profiles/pbs/` (plain `qsub`) and
   `profiles/slurm/`. The `pbs` and `slurm` profiles are written from Plover's resource
