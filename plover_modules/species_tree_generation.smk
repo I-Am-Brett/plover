@@ -4,11 +4,6 @@ import os
 import glob
 
 prepare_genome_list_py = os.path.join(snakemake_dir, 'species_tree_generation', 'identify_disjoint_species.py')
-taxa_sampling_py = os.path.join(snakemake_dir, 'species_tree_generation', 'perform_taxa_sampling.py')
-get_sister_species_py = os.path.join(snakemake_dir, 'species_tree_generation', 'cluster_sister_species.py')
-identify_subclades_py = os.path.join(snakemake_dir, 'species_tree_generation', 'identify_subclades.py')
-prepare_gene_trees_py = os.path.join(snakemake_dir, 'species_tree_generation', 'copy_and_prune_gene_trees.py')
-frankenstein_py = os.path.join(snakemake_dir, 'species_tree_generation', 'combine_subclades.py')
 annotate_tree_py = os.path.join(snakemake_dir, 'species_tree_generation', 'annotate_tree.py')
 
 ###############################################################################################
@@ -27,7 +22,7 @@ checkpoint prepare_genome_list:
         gene_trees_names = f'{output_directory}/9_gene_trees_clean/contree_ids.txt',
         full_nucleotide_list = f'{output_directory}/nucleotide_list.txt',
         original_matrix = f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv',
-        frankenstein_folder = f'{output_directory}/10_species_tree_generation',
+        sets_folder = f'{output_directory}/10_species_tree_generation',
     conda:
         f"{snakemake_envs}/plover_scripts.yml"
     resources:
@@ -40,9 +35,9 @@ checkpoint prepare_genome_list:
     threads: 1
     shell:
         """
-        mkdir -p {params.frankenstein_folder}
+        mkdir -p {params.sets_folder}
         mkdir -p {output.genome_list_folder}
-        python {prepare_genome_list_py} --gene-trees {params.gene_trees_file} --gene-names {params.gene_trees_names} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --frankenstein-folder {params.frankenstein_folder} &> {log}
+        python {prepare_genome_list_py} --gene-trees {params.gene_trees_file} --gene-names {params.gene_trees_names} --output {output.genome_list_folder} --nucleotide-list {params.full_nucleotide_list} --sets-folder {params.sets_folder} &> {log}
         """
 
 def detect_disjoint_sets(wildcards):
@@ -79,7 +74,7 @@ def detect_species_count(wildcards):
 
 
 ###############################################
-##### SPECIESRAX ONLY (NO SUBCLADE DETECTION) #####
+##### SPECIESRAX #####
 ###############################################
 
 include: f'{workflow.basedir}/plover_modules/species_tree_generation_submodules/speciesrax_only.smk'

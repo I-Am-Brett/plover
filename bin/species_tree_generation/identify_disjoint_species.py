@@ -53,12 +53,12 @@ if __name__ == '__main__':
     setup_logging()
 
     #Parse arguments
-    parser = argparse.ArgumentParser(description='Prepare a list of genomes for use in the Frankenstein pipeline.')
+    parser = argparse.ArgumentParser(description='Prepare a list of genomes for use in species tree generation.')
     parser.add_argument('--gene-trees', type=str, help='Path to the gene trees file')
     parser.add_argument('--gene-names', type=str, help='Path to the gene names file.')
     parser.add_argument('--output', type=str, help='Path to the output directory.')
     parser.add_argument('--nucleotide-list', type=str, help='The nucleotide directory paths.')
-    parser.add_argument('--frankenstein-folder', type=str, help='The Frankenstein folder.')
+    parser.add_argument('--sets-folder', type=str, help='The folder to write per-disjoint-set outputs into.')
     args = parser.parse_args()
 
     matrix, nucleotides = make_matrix(args.gene_trees, args.gene_names, args.nucleotide_list)
@@ -94,9 +94,9 @@ if __name__ == '__main__':
             for genome in disjoint_set:
                 f.write(f'{nucleotides[genome]}\n')
 
-    # Write out a csv file with the disjoint sets to the frankenstein folder
-    logging.info(f'Writing disjoint sets summary CSV to {args.frankenstein_folder}')
-    with open(os.path.join(args.frankenstein_folder, 'disjoint_sets.csv'), 'w') as f:
+    # Write out a csv file with the disjoint sets
+    logging.info(f'Writing disjoint sets summary CSV to {args.sets_folder}')
+    with open(os.path.join(args.sets_folder, 'disjoint_sets.csv'), 'w') as f:
         f.write('set_id,species\n')
         for i, disjoint_set in enumerate(disjoint_sets):
             for genome in disjoint_set:
@@ -116,8 +116,8 @@ if __name__ == '__main__':
     logging.info("Identifying gene trees for each disjoint set")
     for i, disjoint_set in tqdm(enumerate(disjoint_sets), desc="Processing disjoint sets", total=len(disjoint_sets)):
         gene_positions = []
-        os.makedirs(os.path.join(args.frankenstein_folder, str(i)), exist_ok=True)
-        with open(os.path.join(args.frankenstein_folder, str(i), "gene_names.txt"), 'w') as writing_gene_names_file:
+        os.makedirs(os.path.join(args.sets_folder, str(i)), exist_ok=True)
+        with open(os.path.join(args.sets_folder, str(i), "gene_names.txt"), 'w') as writing_gene_names_file:
             with open(args.gene_names, 'r') as reading_gene_names_file:
                 # Loop through the gene names file and identify rows that have the same gene name as the disjoint set's gene names
                 for j, line in enumerate(reading_gene_names_file):
@@ -125,7 +125,7 @@ if __name__ == '__main__':
                     if gene_name in disjoint_gene_names[i]:
                         gene_positions.append(j)
                         writing_gene_names_file.write(f"{gene_name}\n")
-        with open(os.path.join(args.frankenstein_folder, str(i), "all_gene_trees.txt"), 'w') as writing_gene_trees_file:
+        with open(os.path.join(args.sets_folder, str(i), "all_gene_trees.txt"), 'w') as writing_gene_trees_file:
             with open(args.gene_trees, 'r') as reading_gene_trees_file:
                 for j, line in enumerate(reading_gene_trees_file):
                     if j in gene_positions:
