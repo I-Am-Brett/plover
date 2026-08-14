@@ -63,9 +63,16 @@ conda env create -f plover_env.yml
 conda activate plover
 ```
 
-This installs Snakemake, pinned to `>=7.30,<8`. **The pin matters.** Snakemake 8 replaced
-the `--cluster` mechanism these profiles use with executor plugins, and Snakemake versions
-below 7.30 handle resource values differently. Plover has not been ported to Snakemake 8.
+> ### ⚠ Plover must be run from this environment
+>
+> `conda activate plover` before **every** Plover run. Plover checks the Snakemake version
+> on startup and refuses to run outside `>=7.30,<8`, so you will get a clear error rather
+> than a confusing failure halfway through — but it is on you to activate it.
+>
+> The pin is not arbitrary. Snakemake 8 removed the `--cluster` mechanism Plover's
+> profiles depend on, and versions below 7.30 handle resource values differently, which
+> silently produces wrong job submissions rather than an error. Plover has not been ported
+> to Snakemake 8.
 
 Everything else — the tools each workflow step uses — is built on demand by Snakemake from
 the files in [`envs/`](envs/).
@@ -103,6 +110,7 @@ nucleotides:
 Then run:
 
 ```bash
+conda activate plover        # required — see Installation
 /path/to/plover/plover --config my_config.yaml --cores 8
 ```
 
@@ -120,6 +128,7 @@ A small worked example ships with the repository — 19 RNA phage genomes (Ribov
 Leviviricetes), about 14 KB in total:
 
 ```bash
+conda activate plover
 cd /path/to/plover
 ./plover --config tests/riboviria_test.yaml --cores 8
 ```

@@ -93,6 +93,42 @@ if [[ -z "$CONFIG" && "$SETUP_MODE" = false ]]; then
     exit 1
 fi
 
+# Check we are running inside Plover's own environment.
+# Plover is pinned to Snakemake >=7.30,<8. Below 7.30 resource values are handled
+# differently; Snakemake 8 replaced the --cluster mechanism the profiles rely on.
+function environment_help() {
+    echo ""
+    echo "Plover runs in its own conda environment. Create and activate it with:"
+    echo ""
+    echo "    conda env create -f $SCRIPT_DIR/plover_env.yml"
+    echo "    conda activate plover"
+    echo ""
+}
+
+if ! command -v snakemake > /dev/null 2>&1; then
+    echo "Error: snakemake was not found on your PATH."
+    environment_help
+    exit 1
+fi
+
+SNAKEMAKE_VERSION=$(snakemake --version 2>/dev/null | tr -d '[:space:]')
+SNAKEMAKE_MAJOR=${SNAKEMAKE_VERSION%%.*}
+SNAKEMAKE_MINOR=$(echo "$SNAKEMAKE_VERSION" | cut -d. -f2)
+
+if [[ ! "$SNAKEMAKE_MAJOR" =~ ^[0-9]+$ ]] || [[ ! "$SNAKEMAKE_MINOR" =~ ^[0-9]+$ ]]; then
+    echo "Warning: could not determine the Snakemake version (got '$SNAKEMAKE_VERSION')."
+    echo "Plover expects Snakemake >=7.30,<8. Continuing anyway."
+elif [[ "$SNAKEMAKE_MAJOR" -ne 7 ]] || [[ "$SNAKEMAKE_MINOR" -lt 30 ]]; then
+    echo "Error: Plover requires Snakemake >=7.30,<8, but found $SNAKEMAKE_VERSION."
+    if [[ "$SNAKEMAKE_MAJOR" -ge 8 ]]; then
+        echo ""
+        echo "Snakemake 8 removed the --cluster mechanism Plover's profiles use."
+        echo "Plover has not been ported to it yet."
+    fi
+    environment_help
+    exit 1
+fi
+
 # Build max-resource caps for submit wrapper
 MAX_RESOURCES_ENV=""
 if [[ -n "$MAX_RESOURCES_RAW" ]]; then
