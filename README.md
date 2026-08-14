@@ -1,60 +1,326 @@
 # Plover
 
-Plover is free software, licensed under the GNU General Public License v3.0 or later.
-See [LICENSE](LICENSE) for the full text.
+**Scalable inference of viral species trees using the coalescent method of phylogeny.**
 
-## In this guide:
-Installation guide
-Running guide
-- General process (the science behind Plover)
-- How to run Plover
-Common issues
-Licence
+Plover takes a set of genomes, works out which genes they share, builds a tree for each
+of those gene families, and reconciles those gene trees into a single species tree.
 
-## Installation guide
-TBD.
+![Plover pipeline: nucleotide genomes are passed through gene prediction, three-step gene
+clustering, alignment, gene tree inference, and species tree inference](bin/Plover_Diagram.png)
 
-## Running Guide
-### General process (the science behind Plover)
-INSERT FIGURE IMAGE HERE
+Plover is free software under the [GNU General Public License v3.0](LICENSE).
 
+---
 
+## Contents
 
-### How to run Plover
-Plover can be run using:
+1. [How Plover works](#how-plover-works)
+2. [Installation](#installation)
+3. [Quick start](#quick-start)
+4. [Writing a config file](#writing-a-config-file)
+5. [Choosing the important options](#choosing-the-important-options)
+6. [Outputs](#outputs)
+7. [Running on a cluster](#running-on-a-cluster)
+8. [Troubleshooting](#troubleshooting)
+9. [How the wrapper works](#how-the-wrapper-works)
+
+---
+
+## How Plover works
+
+| Step | Stage | Tools |
+| ---- | ----- | ----- |
+| 1 | **Input** — nucleotide genome files | `.fna` |
+| 2 | **Gene prediction** — find protein-coding genes in each genome | Prokka / ORFfinder |
+| 3 | **Gene clustering** — group genes into families, in three passes: amino acid sequence similarity, then tertiary protein structure similarity, then HMM profile similarity | MMseqs2 → Foldseek + ProstT5 → HMMER3 |
+| 4 | **Gene alignment** — align each gene family and trim poorly aligned regions | FAMSA2 + BMGE |
+| 5 | **Gene tree inference** — build a phylogeny for each gene family | IQ-TREE / FastTree |
+| 6 | **Species tree inference** — reconcile the gene trees into one species tree | SpeciesRax |
+
+Steps 3B and 3C (Foldseek and HMMER3) only run when `homology_search: full`, which is the
+default. Setting `homology_search: fast` uses MMseqs2 alone — much quicker, less sensitive.
+
+---
+
+## Installation
+
+**Prerequisites**
+
+- Linux (x86-64)
+- conda or mamba
+- Snakemake (tested with 7.x)
+
+Plover manages every other dependency itself: each workflow step declares a conda
+environment under [`envs/`](envs/), and Snakemake builds them on first use.
+
+**1. Clone the repository**
+
+```bash
+git clone https://github.com/wwood/plover.git
+cd plover
 ```
-/plover/plover --config {path/to/configfile.yaml}
 
-Example Usage:
-/plover/plover --config plover/test/31_riboviria.yaml
+**2. Run setup**
+
+```bash
+./plover --setup
 ```
 
-*Configfiles* are the instructions for Plover. They are what makes your use of Plover different to mine, by modifying variables like "which species to use", "which tool do I make the gene trees with", and "where to save the Plover results to".
-The Plover configfile uses the following variables:
+This downloads the two tools that don't come from conda:
 
-| Variable             | Optional | Options                                          | Brief Description                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| -------------------- | -------- | ------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| min_genes            |          | Any positive integer                             | How many genes should each pair of species share between each-other (detailed explanation above).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                     |
-| nucleotides          |          | Newline-separated list of input nucleotide files | The input nucleotide files of species you are running Plover on.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| organism_group       |          | - bacterial<br>- plasmid<br>- viral              | The organism type of your input nucleotide files (choice between bacterial, viral, or plasmid).                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| output_directory     |          | Path to the output directory location            | The folder location for all Plover outputs.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
-| gene_prediction_tool | **✔**    | - orf-finder<br>- prokka<br>- auto               | The tool that should be used for predicting amino acid gene sequences for each nucleotide input file. Generally, ORF-Finder works best for small RNA viruses, whereas Prokka works best for all other organisms.<br><br>Note: auto will select orf-finder for nucleotides less than ~10 KB in size, and Prokka for all others.<br><br>Default: prokka                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                 |
-| gene_tree_tool       | **✔**    | - fasttree<br>- iqtree<br>- auto                 | The tool that should be used for generating the phylogenetic tree for each gene family. Generally, IQ-Tree is more accurate, whereas FastTree is faster and less resource-intensive.<br><br>Note: auto will select FastTree for gene alignments more than ~0.5 MB in size, and IQ-Tree for all others.<br><br>Default: IQ-Tree                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        |
-| homology_search      | **✔**    | - fast<br>- full                                 | When identifying gene sequences that belong to the same gene family (homology search), whether to perform a fast search (just using MMSeqs2), or a more accurate and slower search (MMSeqs2 + FoldSeek protein language model clustering).<br><br>Default: full                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| multi_copy_genes     | **✔**    | - true<br>- false                                | Whether to include gene families with multi-copy genes (e.g., one species has two copies of the same gene, each mutating separately). <br><br>Note: Gene families with very excessive rates of multi-copy genes are filtered out regardless of selected option.<br><br>Default: true                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
-| use_gpus             | **✔**    | - true<br>- false                                | Whether to run the Foldseek protein language model homology search with GPUs.<br><br>Note: This has no impact if "fast" homology_search is selected.<br><br>Note: Only use this option if your system actually has GPUs available for use.<br><br>Default: false                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
-| max_chunks           | **✔**    | Any positive integer                             | The maximum number of "chunks" to make for any given step (e.g.: separate the gene prediction step into *x* smaller jobs). <br><br>Note: if max_chunks is an extremely high number (e.g.: >2000), it can actually slow Plover down more than it is speeding it up. Always verify if your max_chunks variable is appropriate for your personal usage.<br><br>Default: 100                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                              |
-| outgroup             | **✔**    | The name of the outgroup organism                | An outgroup is a species that you know, or at least suspect, to be very different from the rest of your organisms. Importantly, the outgroup must still share some genes with the rest of the organisms for this to work. E.g., a phylogenetic comparison of different humans might include a gorilla as an outgroup.<br><br>The outgroup is used to help guide phylogenetic software to recognise "this is the most different organism", both implicitly, by influencing the structure of the phylogenetic tree, and explicitly by setting the "root" of the tree. While not essential, including an outgroup makes an incredible difference to the accuracy of the final tree.<br><br>Note: In Plover, organisms are named after the basename of their input nucleotide file, minus hyphens.<br>E.g., the nucleotide file *path/to/organism_A.1.fasta* has the organism name *organismA* (no hyphens and everything after the first **.** is deleted).<br><br>Default: N/A |
+- **ORFfinder** from NCBI (~25 MB)
+- **ProstT5 weights** via Foldseek (several GB — check you have the disk space)
 
+Both land in `external_tools/`. You only need to do this once per clone.
+
+Setup also builds the conda environments into `conda_envs/` inside the Plover directory.
+The first run takes a while; after that they are reused.
+
+---
+
+## Quick start
+
+Plover needs a **config file** — a small YAML file describing your input genomes and where
+to put the results. The smallest usable one:
+
+```yaml
+output_directory: /path/to/results
+organism_group: viral
+min_genes: 3
+nucleotides:
+  - /path/to/genome_one.fna
+  - /path/to/genome_two.fna
+  - /path/to/genome_three.fna
+  - /path/to/genome_four.fna
+```
+
+Then run:
+
+```bash
+/path/to/plover/plover --config my_config.yaml --cores 8
+```
+
+Add `--output-summary` for a live progress dashboard instead of raw Snakemake output:
+
+```bash
+/path/to/plover/plover --config my_config.yaml --cores 8 --output-summary
+```
+
+> **Note:** Plover takes **nucleotide** genomes and predicts genes itself. The `.faa`
+> protein files under `tests/data/` are left over from an earlier interface and are not
+> currently usable as input.
+
+---
+
+## Writing a config file
+
+A config file is plain YAML. Every option goes on its own line as `key: value`, and the
+genome list is one file per line, each prefixed with `- `.
+
+### Required
+
+| Option | Values | Description |
+| ------ | ------ | ----------- |
+| `output_directory` | path | Where all Plover results are written. Created if it doesn't exist. |
+| `nucleotides` | list of paths | Your input genomes, one `.fna` per line. |
+| `organism_group` | `bacteria`, `viral`, `plasmid` | What kind of organisms these are. `bacteria` and `plasmid` are treated the same internally. |
+| `min_genes` | positive integer | Minimum number of shared genes to keep for each pair of species. See [below](#min_genes) — this is the option worth thinking hardest about. |
+
+### Optional
+
+| Option | Values | Default | Description |
+| ------ | ------ | ------- | ----------- |
+| `gene_prediction_tool` | `prokka`, `orf-finder`, `auto` | `prokka` | Which tool predicts genes. `auto` picks ORFfinder for genomes under ~10 kb and Prokka for the rest. |
+| `gene_tree_tool` | `iqtree`, `fasttree`, `auto` | `iqtree` | Which tool builds gene trees. `auto` picks FastTree for alignments over ~0.5 MB and IQ-TREE for the rest. |
+| `homology_search` | `full`, `fast` | `full` | `full` runs all three clustering passes. `fast` runs MMseqs2 only. **Cannot be changed between runs on the same output directory.** |
+| `multi_copy_genes` | `true`, `false` | `true` | Whether to keep gene families where a species has more than one copy. Families with excessive multi-copy rates are filtered out either way. |
+| `outgroup` | genome name | none | A species you expect to be the most distant from the rest. Strongly recommended — it improves rooting and overall accuracy. See [naming](#outgroup-names). |
+| `use_gpus` | `true`, `false` | `false` | Run the Foldseek structure search on GPUs. No effect under `homology_search: fast`. Only set this if GPUs are actually available. |
+| `max_chunks` | positive integer | `100` | How many parallel jobs to split each chunked step into. Values above 4000 will warn — very high values slow the DAG build and can bottleneck cluster submission. |
+| `max_cpus` | positive integer | `32` | Ceiling on threads any single rule will request. |
+| `max_mem` | positive integer (GB) | `1000` | Ceiling on memory any single rule will request. |
+| `hosts` | list of paths | none | Genomes to treat as hosts. Gene families found *only* in these genomes are dropped, so host genes don't end up driving the tree. |
+| `markers` | list of paths | none | Genomes to exclude from the gene-selection matrix, so they don't influence which gene families get chosen. |
+
+### Outgroup names
+
+Plover names each organism after the basename of its input file, cut at the first `.`,
+with hyphens removed. So `path/to/organism_A.1.fasta` becomes `organismA`. Use that form
+when setting `outgroup`.
+
+---
+
+## Choosing the important options
+
+### `min_genes`
+
+Plover deliberately does *not* build a tree for every gene family. Closely related species
+share far more genes than distant ones, and most of those extra genes tell the same story
+about how the species are related — so building all of them costs runtime for very little
+extra signal.
+
+Instead, Plover picks the gene families that cover the most pairs of species. `min_genes`
+is the floor: the minimum number of shared gene families to retain for each pair.
+
+It is **not** a total count of gene trees. If species A and C share 10 genes and species A
+and B share 50, then `min_genes: 10` uses all 10 of the A–C genes *and* 10 of the A–B
+genes — 20 gene trees, not 10.
+
+Rules of thumb:
+
+- **More genes is more signal, at the cost of runtime.**
+- **Bacteria and eukaryotes** share many genes — 50 or 100 is reasonable.
+- **Viruses** often have very few genes; 3 or 4 is usually enough.
+- **To use every available gene**, set an absurdly high number such as `1000000`. Plover
+  keeps whatever is available when it can't reach the threshold.
+
+There is no universally right answer — it depends on your organisms.
+
+### `gene_tree_tool`
+
+IQ-TREE is more accurate and is the default. FastTree is much faster and is the better
+choice for large datasets (>2000 species with well-conserved genes).
+
+### `gene_prediction_tool`
+
+Prokka is the default and works well in most cases.
+
+ORFfinder is better for **RNA viruses**, or any virus that transcribes a small number of
+polyproteins which are then cleaved into smaller proteins. Prokka tends to predict just
+the polyprotein, which is hard to compare against other viruses, whereas ORFfinder finds
+many more short sequences to detect homology with.
+
+### `multi_copy_genes`
+
+Excluding multi-copy genes rarely improves the final species tree, and for viruses it
+severely limits how many genes are left to work with. The default (`true`, keep them) is
+usually right.
+
+---
+
+## Outputs
+
+Everything lands under your `output_directory`, numbered in pipeline order:
+
+| Path | Contents |
+| ---- | -------- |
+| `0_gene_prediction/` | Predicted genes per genome |
+| `1_proteomes.fasta` | All predicted proteins, combined and renamed |
+| `2_shared_genes_detection/` | MMseqs2, Foldseek/ProstT5 and HMMER3 clustering intermediates |
+| `3_final_homolog_clusters.tsv` | Final gene family assignments |
+| `4_reduce_gene_families/` | The gene presence/absence matrix and the pair-coverage selection |
+| `5_chosen_shared_genes/` | The gene families actually taken forward |
+| `6_alignments/` | FAMSA2 alignments |
+| `7_alignment_trimming/` | BMGE-trimmed alignments |
+| `8_gene_trees/` | One tree per gene family |
+| `9_gene_trees_clean/` | Validated and compressed gene trees |
+| `10_species_tree_generation/` | SpeciesRax working files, per disjoint set |
+| **`11_final_species_trees/`** | **The species trees — this is what you came for** |
+| `plover_metadata/` | Logs, benchmarks, run config, and completion markers |
+
+Plover splits input into **disjoint sets** — groups of genomes with no shared genes
+between them. Each set gets its own tree in `11_final_species_trees/`, because there is no
+gene evidence to join them. A set with fewer than 4 species is skipped, and a note is left
+in `10_species_tree_generation/<set>/not_enough_species_for_tree.txt`.
+
+---
+
+## Running on a cluster
+
+Plover passes `--profile` straight through to Snakemake, so bring your own
+[Snakemake profile](https://snakemake.readthedocs.io/en/stable/executing/cli.html#profiles):
+
+```bash
+/path/to/plover/plover --config my_config.yaml --profile my_cluster_profile
+```
+
+Without `--profile`, Plover runs locally with `--cores 1` unless you pass `--cores`.
+
+`--max-resources` caps what individual jobs may request. It is passed to the submission
+wrapper via the `SNAKEMAKE_MQSUB_MAX_RESOURCES` environment variable and only applies if
+your profile uses `mqsub`:
+
+```bash
+/path/to/plover/plover --config my_config.yaml --profile my_profile \
+  --max-resources mem_mb=500000 runtime=2880
+```
+
+Any argument Plover doesn't recognise is forwarded to Snakemake unchanged, so
+`--rerun-incomplete`, `--keep-going` and friends all work.
+
+---
+
+## Troubleshooting
+
+### LockException
+
+```
+Building DAG of jobs...
+LockException:
+Error: Directory cannot be locked. ...
+```
+
+Snakemake locks the output directory while it works. If Plover was killed while a job was
+still running, the lock can be left behind. Clear it with:
+
+```bash
+/path/to/plover/plover --config my_config.yaml --unlock
+```
+
+Then run normally again.
+
+### "`homology_search` has changed"
+
+`homology_search` cannot change between runs against the same output directory — the
+clustering results are not compatible. Either revert the setting or start in a fresh
+`output_directory`.
+
+Changing `gene_prediction_tool`, `multi_copy_genes`, `organism_group` or `outgroup`
+mid-run produces a warning rather than an error, but the results will be a mixture of both
+settings. Starting fresh is safer.
+
+---
+
+## How the wrapper works
+
+`plover` is a small bash wrapper around Snakemake. It exists so you don't have to remember
+two arguments on every run.
+
+Snakemake builds conda environments into the **current working directory** by default,
+which means re-downloading and rebuilding them every time you run from somewhere new, and
+cluttering your `conda info --envs` output. The wrapper always passes:
+
+```
+--use-conda --conda-prefix <plover directory>/conda_envs
+```
+
+so the environments are built once, inside the Plover directory, and reused.
+
+To put them somewhere else, edit this line near the top of the `plover` script:
+
+```bash
+CONDA_PREFIX="$SCRIPT_DIR/conda_envs" ## EDIT ME IF HARD_CODED PATH IS WANTED
+```
+
+Or skip the wrapper and drive Snakemake yourself:
+
+```bash
+snakemake --snakefile /path/to/plover/snakemake_backend.smk \
+  --configfile my_config.yaml \
+  --use-conda --conda-prefix /path/to/conda/envs \
+  --cores 8
+```
+
+---
 
 ## Licence
 
 Copyright (C) 2024-2026 Brett Bacon and contributors.
 
-Plover is free software: you can redistribute it and/or modify it under the terms
-of the GNU General Public License as published by the Free Software Foundation,
-either version 3 of the License, or (at your option) any later version.
+Plover is free software: you can redistribute it and/or modify it under the terms of the
+GNU General Public License as published by the Free Software Foundation, either version 3
+of the License, or (at your option) any later version.
 
 Plover is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY;
-without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR
-PURPOSE. See the [GNU General Public License](LICENSE) for more details.
+without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.
+See the [GNU General Public License](LICENSE) for more details.
