@@ -6,8 +6,10 @@ import os
 standalone = config.get('standalone', False)
 if standalone:
     snakemake_dir = os.path.dirname(workflow.basedir)
-    envs_dir = os.path.join(snakemake_dir, "envs")
+    snakemake_envs = os.path.join(snakemake_dir, "envs")
     external_tools = os.path.join(snakemake_dir, "external_tools")
+# Otherwise snakemake_envs and external_tools come from snakemake_backend.smk,
+# which defines them before including this file.
 
 rule all_setup:
     input:
@@ -32,7 +34,7 @@ rule prostt5_download:
     output:
         touch(f'{external_tools}/done/prostt5.done'),
     conda:
-        "foldseek"
+        f"{snakemake_envs}/foldseek.yml"
     params:
         prostt5_folder = f"{external_tools}/prostt5",
     shell:

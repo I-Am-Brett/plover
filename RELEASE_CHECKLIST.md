@@ -34,16 +34,26 @@ Each needs an `envs/*.yml` in the repo and the directive changed to
 
 ### Author the missing env files
 
-- [ ] `envs/pypy.yml` — **18 rules depend on this.** Consider replacing it with a single
-      `envs/plover_scripts.yml` (interpreter + polars/networkx/ete3/etc.) rather than a
-      bare interpreter env
-- [ ] `envs/foldseek.yml` — 5 rules
-- [ ] `envs/pythonhmmer.yml` — 4 rules
-- [ ] `envs/prokka.yml` — 1 rule
-- [ ] `envs/pandas.yml` — 1 rule
-- [ ] `envs/plover.yml` — 3 rules currently say `"Plover"`
-- [ ] `envs/generax-v2.0.4.yml` already exists but the 4 rules bypass it by name — no new
-      file needed, just repoint the directives
+- [ ] `envs/pypy.yml` — **13 rules depend on this**, and it needs a decision first.
+      `~/e/pypy` is PyPy 3.9 with the entire scientific stack **pip-installed** on top:
+      pandas 2.1.4, polars 1.12.0, tqdm 4.66.4, biopython 1.84, ete3 3.1.3, numpy 1.26.4,
+      scipy 1.12.0 — none of it in `conda-meta`, so `conda env export` does not capture it.
+      Four rules (`reduce_cluster_count_choosing`, `explode_chosen_genes`,
+      `prepare_plm_clusters`, `reformat_clusters`) run scripts importing those packages.
+      Either reproduce it faithfully (conda `pypy` + a pinned `pip:` block) or consolidate
+      onto CPython in one `envs/plover_scripts.yml` shared with the `pandas` rule.
+- [x] `envs/foldseek.yml` — 5 rules — `foldseek=10.941cd33`
+- [x] `envs/pythonhmmer.yml` — 4 rules — `hmmer=3.4`, `famsa=2.4.1`, `parallel`
+      (no Python in this env despite the name; its rules only call binaries)
+- [x] `envs/prokka.yml` — 1 rule — `prokka=1.14.6`, `prodigal-gv=2.11.0`, `parallel`
+- [x] `envs/generax-v2.0.4.yml` already existed; its 4 directives now point at it
+- [x] `plover_modules/setup.smk` now derives `snakemake_envs` in standalone mode so
+      `plover --setup` and the included path both resolve env files the same way
+- [ ] `envs/pandas.yml` — 1 rule — blocked on the interpreter decision below
+- [ ] `envs/plover.yml` — 2 rules say `"Plover"`; both are the rooting rules that depend
+      on the missing `testing/rooting.smk` (one is entirely commented out), so this is
+      really a Phase 3 problem. The env itself is only `python` + `muscle`, and neither
+      rule uses either — they shell out to `snakemake`, which isn't in the env
 
 Author these by hand with **version-level pins, not build strings**. Do not paste
 `conda env export` output: the existing ymls are pinned to exact builds

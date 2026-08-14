@@ -69,7 +69,7 @@ rule plm_cluster_create_db:
     output:
         plm_cluster_create_db_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_create_db.done"),
     conda:
-        "foldseek"
+        f"{snakemake_envs}/foldseek.yml"
     params:
         plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
@@ -104,7 +104,7 @@ rule plm_cluster_create_padded_db:
     output:
         plm_cluster_create_padded_db_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_create_padded_db.done"),
     conda:
-        "foldseek"
+        f"{snakemake_envs}/foldseek.yml"
     params:
         plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
@@ -134,7 +134,7 @@ rule plm_cluster_search:
     output:
         plm_cluster_foldseek_done = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_foldseek.done"),
     conda:
-        "foldseek"
+        f"{snakemake_envs}/foldseek.yml"
     params:
         plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
@@ -169,7 +169,7 @@ rule plm_cluster_conversion:
     output:
         plm_cluster_done_conversion = touch(f"{done_dir}/2_shared_genes_detection/plm_cluster_conversion.done"),
     conda:
-        "foldseek"
+        f"{snakemake_envs}/foldseek.yml"
     params:
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
         padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
@@ -257,7 +257,7 @@ rule extract_align_and_hmmbuild:
     output:
         done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'extract_align_and_hmmbuild/{hmm_chunk}.done'),
     conda:
-        "pythonhmmer"
+        f"{snakemake_envs}/pythonhmmer.yml"
     threads: 1
     resources:
         mem_mb = min(64000, max_mem * 1024),
@@ -310,7 +310,7 @@ rule assess_new_hmm_chunks:
         new_hmm_chunks = expand(f"{output_directory}/2_shared_genes_detection/hmms/new_hmm_chunks/chunk_{{n}}.txt", n=range(max_chunks)),
         new_chunks_done = touch(f"{done_dir}/2_shared_genes_detection/hmms/"+"new_hmm_chunks.done"),
     conda:
-        "pythonhmmer"
+        f"{snakemake_envs}/pythonhmmer.yml"
     threads: 1
     resources:
         mem_mb = min(4000, max_mem * 1024),
@@ -339,7 +339,7 @@ rule concatenate_and_emit_hmms:
     output:
         done = touch(f"{done_dir}/2_shared_genes_detection/hmms/new_hmm_chunks/"+"{new_hmm_chunk}/concatenated.done"),
     conda:
-        "pythonhmmer"
+        f"{snakemake_envs}/pythonhmmer.yml"
     resources:
         runtime = "16h",
     benchmark:
@@ -372,7 +372,7 @@ rule hmmsearch:
     output:
         done = touch(f'{done_dir}/2_shared_genes_detection/hmms/'+'new_hmm_chunks/{new_hmm_chunk}/hmmsearch.done'),
     conda:
-        "pythonhmmer"
+        f"{snakemake_envs}/pythonhmmer.yml"
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_chunk_not_direct(wildcards, input, 32, 16000, "chunk_file", "/concatenated.txt"),
         #get_mem_mb_chunk(wildcards, input, multiplier, default, input_name):

@@ -46,7 +46,7 @@ rule only_speciesrax_run_speciesrax:
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/only_speciesrax.done'),
     conda:
-        "generax-v2.0.4"
+        f"{snakemake_envs}/generax-v2.0.4.yml"
     params:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax'),
         family_file = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax_families.txt',

@@ -1,0 +1,8 @@
+name: pythonhmmer
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - hmmer=3.4
+  - famsa=2.4.1
+  - parallel

@@ -56,7 +56,7 @@ rule run_speciesrax_backbone:
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/backbone.done'),
     conda:
-        "generax-v2.0.4"
+        f"{snakemake_envs}/generax-v2.0.4.yml"
     resources:
         runtime = "48h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 450, 16000),
@@ -154,7 +154,7 @@ rule speciesrax_subclades:
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/subclades_{family_file}.done'),
     conda:
-        "generax-v2.0.4"
+        f"{snakemake_envs}/generax-v2.0.4.yml"
     resources:
         runtime = "12h",
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/4_reduce_gene_families/original_binary_matrix.csv', 85, 4000),
@@ -255,7 +255,7 @@ rule apply_support_values:
     output:
         touch(f'{done_dir}/10_species_tree_generation/'+'{disjoint_set}/apply_support_values.done'),
     conda:
-        "generax-v2.0.4"
+        f"{snakemake_envs}/generax-v2.0.4.yml"
     params:
         speciesrax_folder = directory(f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/speciesrax/final_tree_with_support'),
         final_tree = f'{output_directory}/10_species_tree_generation/'+'{disjoint_set}/final_species_tree.nwk',

@@ -1,0 +1,8 @@
+name: prokka
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - prokka=1.14.6
+  - prodigal-gv=2.11.0
+  - parallel
