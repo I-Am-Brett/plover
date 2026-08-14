@@ -162,3 +162,5 @@ testing
 .snakemake
 tmp
 external_tools
+# Local conda env export, not part of the workflow
+envs/prostt5.yml
