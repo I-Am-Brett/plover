@@ -91,12 +91,6 @@ if homology_search not in ['fast', 'full']:
     raise ValueError("homology_search must be 'fast' or 'full'")
     exit(1)
 
-# exclude_empathi
-exclude_empathi = config.get('exclude_empathi', False)
-if not isinstance(exclude_empathi, bool):
-    raise ValueError("exclude_empathi must be true or false")
-    exit(1)
-
 # multi_copy_genes
 multi_copy_genes = config.get('multi_copy_genes', True) 
 if not isinstance(multi_copy_genes, bool):
@@ -183,13 +177,6 @@ if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt'
                         f"`homology_search` has changed from '{stored}' to '{homology_search}'. "
                         "This must remain consistent across Plover runs."
                     )
-            elif line.startswith("exclude_empathi:"):
-                stored = line.split(":")[1].strip()
-                if stored != str(exclude_empathi):
-                    warnings.warn(
-                        f"`exclude_empathi` has changed from '{stored}' to '{exclude_empathi}'. "
-                        "Please verify that this is intended."
-                    )
             elif line.startswith("multi_copy_genes:"):
                 stored = line.split(":")[1].strip()
                 if stored != str(multi_copy_genes):
@@ -220,7 +207,6 @@ else:
         f.write(f"gene_tree_tool: {gene_tree_tool}\n")
         f.write(f"gene_prediction_tool: {gene_prediction_tool}\n")
         f.write(f"homology_search: {homology_search}\n")
-        f.write(f"exclude_empathi: {exclude_empathi}\n")
         f.write(f"multi_copy_genes: {multi_copy_genes}\n")
         f.write(f"organism_group: {organism_group}\n")
         f.write(f"outgroup: {outgroup}\n")
@@ -245,7 +231,6 @@ print(f"gene_prediction_tool : {gene_prediction_tool}")
 print(f"gene_tree_tool       : {gene_tree_tool}")
 print(f"gpus                 : {use_gpus}")
 print(f"homology_search      : {homology_search}")
-print(f"exclude_empathi      : {exclude_empathi}")
 print(f"max_chunks           : {max_chunks}")
 print(f"max_cpus             : {max_cpus}")
 print(f"max_mem              : {max_mem} GB")
@@ -264,7 +249,6 @@ print(f"output_directory     : {output_directory}")
 # Get the locations of Plover's' internal workflow directories
 snakemake_dir = f'{workflow.basedir}/bin'
 snakemake_envs = f'{workflow.basedir}/envs'
-taxonomies = f'{workflow.basedir}/taxonomies'
 external_tools = f'{workflow.basedir}/external_tools'
 
 # Get reoccurring output_directory variables
