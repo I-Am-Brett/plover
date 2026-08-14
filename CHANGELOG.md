@@ -50,7 +50,8 @@ making Plover installable and runnable by someone other than its author.
 - Gene trees are made binary by `bin/gene_tree_prediction/make_trees_binary.py` (ete3)
   instead of an R script using ape's `multi2di`. R is no longer a dependency at all. A
   trifurcating root is still left alone, matching ape's `is.binary()`, so unrooted trees
-  are not silently rooted.
+  are not silently rooted, and internal node labels are treated as opaque strings so
+  IQ-TREE's combined `SH-aLRT/UFboot` labels (e.g. `78.1/78`) survive.
 - `runtime` resources are whole minutes rather than strings like `"8h"`, which only
   converted on some Snakemake versions.
 - The `gpus` resource is now `gpu`, matching Snakemake's naming.

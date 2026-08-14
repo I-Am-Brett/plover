@@ -14,6 +14,12 @@ behaviour are preserved deliberately:
   a rooted one.
 * Files are only rewritten when something actually changed, so untouched trees keep their
   original formatting and mtime.
+
+Trees are read and written with ete3's format 1, which treats internal node labels as
+opaque strings. IQ-TREE run with both -alrt and -B labels internal nodes with a combined
+"SH-aLRT/UFboot" value such as `78.1/78`, which is not a number, so format 0 (which parses
+labels as float support values) rejects the file outright. ape read those labels as
+strings, and format 1 does the same.
 """
 
 import argparse
@@ -23,6 +29,11 @@ import sys
 
 from ete3 import Tree
 from tqdm import tqdm
+
+
+# ete3 newick format 1: internal node labels are read and written as opaque strings rather
+# than parsed as numeric support values.
+NEWICK_FORMAT = 1
 
 
 def setup_logging():
@@ -63,12 +74,18 @@ def resolve_tree(tree):
 
 def process(path):
     """Resolve one tree file in place. Returns True if it was rewritten."""
-    # format=0 reads and writes leaf names, branch lengths and internal support values,
-    # which is what IQ-TREE and FastTree emit.
-    tree = Tree(path, format=0)
+    tree = Tree(path, format=NEWICK_FORMAT)
     if not resolve_tree(tree):
         return False
-    tree.write(outfile=path, format=0)
+    # dist_formatter matches the 10 decimal places IQ-TREE writes; ete3 otherwise rounds
+    # branch lengths to 6 significant figures. format_root_node=False keeps ete3 from
+    # appending a branch length to the root, which no tree here has.
+    tree.write(
+        outfile=path,
+        format=NEWICK_FORMAT,
+        format_root_node=False,
+        dist_formatter='%0.10f',
+    )
     return True
 
 
