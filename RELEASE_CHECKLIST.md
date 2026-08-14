@@ -108,7 +108,8 @@ grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
 - [x] `disco_lrm_vs_species.py`, `fast_jaccard.py` and `simulations/` all deleted
 - [x] **Only `configs/` still holds site paths.** Everything under `bin/`,
       `plover_modules/` and `snakemake_backend.smk` is clean — see Phase 5
-- [ ] Final sweep returns nothing (currently returns only `configs/`):
+- [x] **Final sweep returns nothing.** No tracked file outside this checklist contains a
+      site path:
 
 ```bash
 git ls-files | xargs grep -nIE '/home/n10461116|/work/microbiome|/mnt/hpccs01|/pkg/cmr'
@@ -141,39 +142,29 @@ rules, so `use_gpus` now only affects the foldseek PLM search.
 
 ## Phase 5 — Example configs and test data
 
-- [ ] `git rm` the run configs that point at colleagues' paths: `configs/big1.yaml`,
-      `configs/big2_prodigal.yaml`, `configs/6_3species_per_genus.yaml`,
-      `configs/7_plasmids_galah1.yml`, `configs/8_plasmids_galah1_not_top1000.yml`,
-      `configs/family_derep.yaml`, `configs/salasmaviridae.yaml`
-      (~2.4 MB of `/work/microbiome/msingle/rossenzhao/...`)
-- [ ] Add `configs/example_claudivirus.yaml` using the 7 tracked `tests/data/claudivirus/`
-      files with **relative** paths and a `./plover_output` output directory
-- [ ] Add a second example showing the optional keys in use (gpu, chunking, outgroup)
-- [ ] Confirm `tests/data/claudivirus/` is genuinely enough for an end-to-end run
+- [x] Removed `configs/` entirely (7 run configs on colleagues' paths, plus
+      `claudivirus.yaml`, which used a `proteomes:` key the workflow no longer reads)
+- [x] Removed `draft.yaml`, a placeholder template nothing referenced
+- [ ] **No usable test data exists.** `tests/data/claudivirus/` holds `.faa` proteomes,
+      but the workflow takes `nucleotides` and predicts genes itself. A handful of small
+      viral `.fna` genomes are needed before Phase 7 can run at all
+- [ ] Add an example config once there is test data to point it at
 
 ---
 
-## Phase 6 — Documentation
+## Phase 6 — Documentation — **MOSTLY DONE**
 
-`README.md` currently says **"Installation guide: TBD."** — that alone stops adoption.
-
-- [ ] Write the Installation section: prerequisites (conda/mamba, minimum Snakemake
-      version), clone, `./plover --setup`
-- [ ] Document what `--setup` downloads and its disk cost: ORFfinder from NCBI (~25 MB) and
-      ProstT5 weights via foldseek (several GB)
-- [ ] Replace the `INSERT FIGURE IMAGE HERE` placeholder at `README.md:14` with
-      `bin/Plover.png`
-- [ ] Fix the usage example at `README.md:24` — it points at
-      `plover/test/31_riboviria.yaml`, which does not exist
-- [ ] Add the 5 undocumented config keys to the table: `max_cpus`, `max_mem`, `hosts`,
-      `markers`, `exclude_empathi` (workflow reads 17 keys, table documents 11)
-- [ ] Add an **Outputs** section mapping the output directory — currently a user who
-      finishes a run has no idea what they're looking at
-- [ ] Add cluster-execution guidance: `--profile` is bring-your-own, `--max-resources`
-      targets mqsub specifically
-- [ ] Add rough runtime/resource expectations for a small and a large input
-- [ ] Delete or archive `old_README.md`
-- [ ] Add `CITATION.cff` and a version string somewhere (`plover --version`)
+- [x] Installation section written: prerequisites, clone, `./plover --setup`, and what
+      setup downloads (ORFfinder ~25 MB, ProstT5 weights several GB)
+- [x] Pipeline diagram embedded (`bin/Plover_Diagram.png`); the placeholder is gone
+- [x] Usage example replaced with a working minimal config
+- [x] All 15 config options documented, split into required and optional tables with
+      defaults — `max_cpus`, `max_mem`, `hosts` and `markers` were previously undocumented
+- [x] Outputs section added, mapping every numbered folder and explaining disjoint sets
+- [x] Cluster guidance added (`--profile` is bring-your-own, `--max-resources` is mqsub)
+- [x] Troubleshooting added (LockException, `homology_search` change)
+- [x] `old_README.md` deleted, its min_genes / tool-choice / wrapper prose folded in
+- [ ] `CITATION.cff` and a version string (`plover --version`)
 
 ---
 
