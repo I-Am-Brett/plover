@@ -1,9 +1,5 @@
 reformat_clusters = f'{snakemake_dir}/homology_detection/reformat_plm_clusters.py'
 extract_mmseqs2_cluster = f'{snakemake_dir}/homology_detection/extract_mmseqs2_cluster.py'
-prepare_empathi_inputs = f'{snakemake_dir}/homology_detection/prepare_empathi_inputs.py'
-filter_clusters_by_empathi = f'{snakemake_dir}/homology_detection/filter_clusters_by_empathi.py'
-empathi_categories_reference = f'{snakemake_dir}/homology_detection/empathi_categories.csv'
-empathi_models_folder = '/home/n10461116/git/empathi/models'
 
 checkpoint mmseqs2_orthology_cluster:
     input:
@@ -45,9 +41,7 @@ def determine_source_cluster_path(wildcards):
         return f'{output_directory}/2_shared_genes_detection/full_homolog_clusters.tsv'
 
 def determine_homology_detection_target(wildcards):
-    if exclude_empathi:
-        return f'{done_dir}/3_final_homolog_clusters_empathi.done'
-    elif f"{homology_search}" == "fast":
+    if f"{homology_search}" == "fast":
         return f'{done_dir}/3_final_homolog_clusters_symlink_mmseqs2.done'
     else:
         return f'{done_dir}/3_final_homolog_clusters_symlink_plm.done'
@@ -447,111 +441,6 @@ rule symlink_full:
     shell:
         """
         ln -nsf {params.orthology_source} {params.orthology_target}
-        """
-
-rule prepare_empathi_exclusion_inputs:
-    input:
-        source_done = determine_source_cluster_done,
-        source_clusters = determine_source_cluster_path,
-        mmseqs2_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
-        rep_fasta = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta',
-        categories_source = empathi_categories_reference,
-    output:
-        filtered_reps_fasta = f'{output_directory}/2_shared_genes_detection/empathi/cluster_reps.fasta',
-        eligible_reps = f'{output_directory}/2_shared_genes_detection/empathi/eligible_reps.tsv',
-        categories_csv = f'{output_directory}/2_shared_genes_detection/empathi/empathi_categories.csv',
-        done = touch(f'{done_dir}/2_shared_genes_detection/empathi/prepare_inputs.done'),
-    conda:
-        "pypy"
-    params:
-        mode = f"{homology_search}",
-    threads: 1
-    resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 16, 4000),
-        runtime = "2h",
-    log:
-        f'{log_dir}/2_shared_genes_detection/empathi/prepare_inputs.log'
-    benchmark:
-        f'{benchmarks_dir}/2_homology_detection/prepare_empathi_exclusion_inputs.txt'
-    shell:
-        """
-        mkdir -p $(dirname {output.filtered_reps_fasta})
-        cp {input.categories_source} {output.categories_csv}
-        python {prepare_empathi_inputs} --mode {params.mode} --rep-fasta {input.rep_fasta} --mmseqs2-clusters {input.mmseqs2_clusters} --source-clusters {input.source_clusters} --output-fasta {output.filtered_reps_fasta} --output-eligible {output.eligible_reps} --max-cluster-size-to-exclude 3 &> {log}
-        """
-
-rule run_empathi:
-    input:
-        done = f'{done_dir}/2_shared_genes_detection/empathi/prepare_inputs.done',
-        filtered_reps_fasta = f'{output_directory}/2_shared_genes_detection/empathi/cluster_reps.fasta',
-    output:
-        predictions = f'{output_directory}/2_shared_genes_detection/empathi/predictions_empathi.csv',
-        done = touch(f'{done_dir}/2_shared_genes_detection/empathi/empathi.done'),
-    conda:
-        "empathi_env"
-    params:
-        output_folder = f'{output_directory}/2_shared_genes_detection/empathi',
-        models_folder = empathi_models_folder,
-    threads: 5
-    resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/empathi/cluster_reps.fasta', 50000, 16000),
-        runtime = "24h",
-        gpus = 1 if use_gpus else 0,
-    log:
-        f'{log_dir}/2_shared_genes_detection/empathi/empathi.log'
-    benchmark:
-        f'{benchmarks_dir}/2_homology_detection/run_empathi.txt'
-    shell:
-        """
-        {{
-            mkdir -p {params.output_folder}
-
-            if [[ -s {input.filtered_reps_fasta} ]]; then
-                empathi {input.filtered_reps_fasta} empathi --models_folder {params.models_folder} --output_folder {params.output_folder} --threads {threads}
-            else
-                echo "No eligible representatives found for EMPATHI. Skipping EMPATHI inference."
-            fi
-
-            if [[ -f {params.output_folder}/empathi/predictions_empathi.csv ]]; then
-                cp {params.output_folder}/empathi/predictions_empathi.csv {output.predictions}
-            elif [[ -f {params.output_folder}/predictions_empathi.csv ]]; then
-                cp {params.output_folder}/predictions_empathi.csv {output.predictions}
-            elif [[ -s {input.filtered_reps_fasta} ]]; then
-                echo "EMPATHI did not produce predictions_empathi.csv" >&2
-                exit 1
-            else
-                printf "sequence_id,Annotation\\n" > {output.predictions}
-            fi
-        }} &> {log}
-        """
-
-rule apply_empathi_exclusion:
-    input:
-        source_done = determine_source_cluster_done,
-        source_clusters = determine_source_cluster_path,
-        mmseqs2_clusters = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
-        predictions = f'{output_directory}/2_shared_genes_detection/empathi/predictions_empathi.csv',
-        eligible_reps = f'{output_directory}/2_shared_genes_detection/empathi/eligible_reps.tsv',
-        categories_csv = f'{output_directory}/2_shared_genes_detection/empathi/empathi_categories.csv',
-        empathi_done = f'{done_dir}/2_shared_genes_detection/empathi/empathi.done',
-    output:
-        orthology_target = f'{output_directory}/3_final_homolog_clusters.tsv',
-        exclusion_report = f'{output_directory}/2_shared_genes_detection/empathi/excluded_reps_report.csv',
-        done = touch(f'{done_dir}/3_final_homolog_clusters_empathi.done'),
-    conda:
-        "pypy"
-    threads: 1
-    resources:
-        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv', 16, 4000),
-        runtime = "2h",
-    log:
-        f'{log_dir}/2_shared_genes_detection/empathi/apply_exclusion.log'
-    benchmark:
-        f'{benchmarks_dir}/2_homology_detection/apply_empathi_exclusion.txt'
-    shell:
-        """
-        #rm -f {output.orthology_target}
-        python {filter_clusters_by_empathi} --source-clusters {input.source_clusters} --mmseqs2-clusters {input.mmseqs2_clusters} --predictions {input.predictions} --categories-csv {input.categories_csv} --eligible-reps {input.eligible_reps} --output-clusters {output.orthology_target} --output-report {output.exclusion_report} --exclude-classifications unknown,lysis,defense_systems,transcriptional_regulator,transferase,tail_fibres,tail_appendage &> {log}
         """
 
 rule homology_detection_finished:
