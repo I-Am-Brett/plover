@@ -75,10 +75,12 @@ grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
 ### Clean up `envs/`
 
 - [x] Stripped the trailing `prefix: /home/n10461116/e/...` line from all 13 existing ymls
-- [ ] Remove or justify the ymls no referenced by any rule: `alerax-v1.0.yml`,
+- [x] `envs/prostt5.yml` untracked (accidental wildcard add) and gitignored
+- [ ] Remove or justify the 10 ymls no rule references: `alerax-v1.0.yml`,
       `assess_clusters.yml`, `iqtree-v2.2.2.9.yml`, `mafft-v7.520.yml`,
-      `nuc_id_to_taxonomy.yml`, `old_generax-v2.0.4.yml`, `plot_species_tree.yml`,
-      `tax2tree.yml`
+      `monophyletic_tester.yml`, `nuc_id_to_taxonomy.yml`, `old_generax-v2.0.4.yml`,
+      `plot_species_tree.yml`, `subset_clusters.yml`, `tax2tree.yml`
+- [ ] Decide on the 18 `bin/` scripts no rule invokes (see "Orphans" at the bottom)
 
 ---
 
@@ -89,29 +91,24 @@ grep -rn -A1 '^\s*conda:' plover_modules/ snakemake_backend.smk \
 - [x] Rooting removed outright rather than recovered. `speciesrax_backbone_root` and
       `speciesrax_subclades_root` deleted; the DAG now runs on SpeciesRax's own
       `inferred_species_tree.newick`. `testing/rooting.smk` is no longer referenced
-- [ ] Review the rest of `testing/` for anything else the workflow still depends on
-- [ ] **Delete `plover_modules/speciesrax.smk`** — it is dead code and already broken:
-      nothing includes it (`species_tree_generation.smk:85` includes the different
-      `speciesrax_only.smk`), and its two script paths point at `bin/speciesrax/`, a
-      directory that does not exist. Its `test_monophyleticity` rule is the last remaining
-      reference to the deleted `taxonomies` file
-- [ ] Once moved, replace the absolute `-s /home/.../testing/rooting.smk` with
-      `{workflow.basedir}`-relative
+- [x] Deleted `plover_modules/speciesrax.smk` (dead, and pointed at a non-existent
+      `bin/speciesrax/`)
+- [x] Deleted the divide-and-conquer path entirely: `progressive_subtrees.smk` plus its
+      four subclade scripts and `constraint_solver.py`. Plover is default SpeciesRax only
+- [x] Deleted DISCO (`disco_lrm_vs_species.py`), LRM (`lrm_category_stats.py`,
+      `plot_lrm_boxplot_significance.R`), `fast_jaccard.py` and `simulations/`
+- [x] Renamed the last divide-and-conquer residue: `--frankenstein-folder` is now
+      `--sets-folder`
 
 ### Absolute paths in tracked code
 
 - [x] `plover_modules/homology_detection.smk:6` — went with the EMPATHI removal
 - [x] `progressive_subtrees.smk` — the hardcoded `--profile aqua` lines went with the
       rooting rules
-- [ ] `bin/species_tree_generation/disco_lrm_vs_species.py:164-170` — defaults point at
-      your DISCO and woodpecker checkouts; make them required args or config
-- [ ] `bin/species_tree_generation/fast_jaccard.py:9` — module-level call against three
-      paths under `~/work/Brett/`; this **executes on import**. Wrap in
-      `if __name__ == '__main__':` with argparse, or delete the file if it was scratch work
-- [ ] `simulations/simulations.smk` — lines 16, 33, 56, 94, 95 reference the ALF binary and
-      scripts under `~/work/Brett/`. Simplest honest fix: move `simulations/` out of the
-      repo, or mark it clearly as unsupported internal tooling
-- [ ] Final sweep returns nothing:
+- [x] `disco_lrm_vs_species.py`, `fast_jaccard.py` and `simulations/` all deleted
+- [x] **Only `configs/` still holds site paths.** Everything under `bin/`,
+      `plover_modules/` and `snakemake_backend.smk` is clean — see Phase 5
+- [ ] Final sweep returns nothing (currently returns only `configs/`):
 
 ```bash
 git ls-files | xargs grep -nIE '/home/n10461116|/work/microbiome|/mnt/hpccs01|/pkg/cmr'
@@ -210,3 +207,24 @@ Everything above is predicted from reading the code. This is what confirms it.
 - [ ] `CHANGELOG.md`
 - [ ] Tag `v0.1.0` and cut a GitHub release
 - [ ] Fill in the repo description/topics on GitHub
+
+
+---
+
+## Orphans — no rule invokes these
+
+Left in place deliberately: they may be useful analysis tooling rather than dead weight,
+and that's your call, not a mechanical one. `make_gene_matrix.py` is NOT in this list —
+`annotate_tree.py` and `identify_disjoint_species.py` both import it.
+
+- [ ] `bin/misc/` — `Asterpro_Setup.py`, `compare_trees.py`, `concatenate_alignments.py`,
+      `concatenate_sequences.py`, `copy_orfs.py`, `decompose_into_single_copy.py`,
+      `explode_clusters.py`, `extract_species_list.py`, `find_disjoint_species.py`,
+      `find_ideal_concatenate_seqs.py`, `generate_speciesrax_families.py`
+- [ ] `bin/species_tree_generation/` — `calculate_red.py`, `disjoint_checker.py`,
+      `fix_branch_lengths.py`, `monophyletic_tester.py`, `speciesrax_branch_lengths.py`,
+      `taxon_concordance_score.py`
+- [ ] `bin/homology_detection/make_supercluster_rep_fastas.py`
+
+If they stay, they need a `bin/README.md` saying they are standalone helpers rather than
+part of the workflow — otherwise a new user reads them as broken pipeline code.
