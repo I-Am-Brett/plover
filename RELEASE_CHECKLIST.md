@@ -142,12 +142,11 @@ rules, so `use_gpus` now only affects the foldseek PLM search.
 
 ## Phase 5 — Example configs and test data
 
-- [x] Removed `configs/` entirely (7 run configs on colleagues' paths, plus
-      `claudivirus.yaml`, which used a `proteomes:` key the workflow no longer reads)
-- [x] Removed `draft.yaml`, a placeholder template nothing referenced
-- [ ] **No usable test data exists.** `tests/data/claudivirus/` holds `.faa` proteomes,
-      but the workflow takes `nucleotides` and predicts genes itself. A handful of small
-      viral `.fna` genomes are needed before Phase 7 can run at all
+- [x] Removed `configs/` and `draft.yaml`
+- [x] Removed `tests/data/claudivirus/` — `.faa` proteomes, unusable against a workflow
+      that takes nucleotide input
+- [ ] **Waiting on replacement test genomes.** Small viral `.fna` files are needed before
+      Phase 7 can run at all
 - [ ] Add an example config once there is test data to point it at
 
 ---
@@ -164,6 +163,7 @@ rules, so `use_gpus` now only affects the foldseek PLM search.
 - [x] Cluster guidance added (`--profile` is bring-your-own, `--max-resources` is mqsub)
 - [x] Troubleshooting added (LockException, `homology_search` change)
 - [x] `old_README.md` deleted, its min_genes / tool-choice / wrapper prose folded in
+- [x] Updated for the hosts/markers, ORFfinder and `gene_prediction_tool` removals
 - [ ] `CITATION.cff` and a version string (`plover --version`)
 
 ---
@@ -186,6 +186,10 @@ Everything above is predicted from reading the code. This is what confirms it.
 
 ## Phase 8 — After it works
 
+- [ ] **`min_genes: all` is broken.** `snakemake_backend.smk` explicitly accepts the
+      string `"all"`, but it is passed straight to `subset_clusters.py --min-covers`,
+      which declares `type=int` — so argparse rejects it. Either implement it or drop the
+      branch. The README documents the working workaround (a very large integer) instead
 - [ ] **Fix `--dry-run`, which currently crashes.** After the DAG builds successfully,
       Snakemake dies in `dag.stats()` with
       `TypeError: '>' not supported between instances of 'TBDString' and 'int'`.
