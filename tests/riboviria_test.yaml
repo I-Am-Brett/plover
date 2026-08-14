@@ -5,15 +5,14 @@
 #   cd /path/to/plover
 #   ./plover --config tests/riboviria_test.yaml --cores 8
 #
-# Expected result: one tree in <output_directory>/11_final_species_trees/. BK014065 is the
-# outgroup - it is the only member of order Timlovirales, while the other 18 are all
-# Norzivirales. Families Atkinsviridae (13 genomes) and Fiersviridae (5) should each come
-# out monophyletic. Check against tests/data/riboviria_taxonomy.tsv.
+# Expected result: one tree in <output_directory>/11_final_species_trees/. Families
+# Atkinsviridae (13 genomes) and Fiersviridae (5) should each come out monophyletic, and
+# BK014065 should sit apart from both - it is the only member of order Timlovirales, while
+# the other 18 are all Norzivirales. Check against tests/data/riboviria_taxonomy.tsv.
 
 output_directory: plover_riboviria_test
 organism_group: viral
 min_genes: 4
-outgroup: BK014065
 
 nucleotides:
   # Atkinsviridae
@@ -36,5 +35,5 @@ nucleotides:
   - tests/data/riboviria/BK013773.fna
   - tests/data/riboviria/BK013784.fna
   - tests/data/riboviria/BK013918.fna
-  # Steitzviridae - outgroup
+  # Steitzviridae - the most distant of the 19
   - tests/data/riboviria/BK014065.fna

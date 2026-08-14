@@ -165,7 +165,12 @@ rules, so `use_gpus` now only affects the foldseek PLM search.
 - [x] Troubleshooting added (LockException, `homology_search` change)
 - [x] `old_README.md` deleted, its min_genes / tool-choice / wrapper prose folded in
 - [x] Updated for the hosts/markers, ORFfinder and `gene_prediction_tool` removals
-- [ ] `CITATION.cff` and a version string (`plover --version`)
+- [x] `CITATION.cff` and a version string (`plover --version`) added — check the author
+      list before release
+- [x] `CHANGELOG.md` added
+- [x] Fixed `--dry-run`, and implemented `min_genes: all`
+- [x] Removed the `outgroup` option; nothing in the workflow consumed it
+- [x] CI removed at the user's request — not wanted
 
 ---
 
@@ -192,20 +197,8 @@ each come out monophyletic with `BK014065` as the outgroup.
 
 ## Phase 8 — After it works
 
-- [ ] **`min_genes: all` is broken.** `snakemake_backend.smk` explicitly accepts the
-      string `"all"`, but it is passed straight to `subset_clusters.py --min-covers`,
-      which declares `type=int` — so argparse rejects it. Either implement it or drop the
-      branch. The README documents the working workaround (a very large integer) instead
-- [ ] **Fix `--dry-run`, which currently crashes.** After the DAG builds successfully,
-      Snakemake dies in `dag.stats()` with
-      `TypeError: '>' not supported between instances of 'TBDString' and 'int'`.
-      Pre-existing (reproduced on `34bdd2d`), and it blocks using `--dry-run` as a CI
-      check. Suspect the trailing commas on `threads: 1,` / `threads: min(2, max_cpus),`
-      in `homology_detection.smk`, which make those values tuples
-- [ ] `.github/workflows/` with at least a Snakemake `--lint` and a `--dry-run` on the
-      example config
+
 - [ ] A real test runner under `tests/` (currently data only, no tests)
-- [ ] `CHANGELOG.md`
 - [ ] Tag `v0.1.0` and cut a GitHub release
 - [ ] Fill in the repo description/topics on GitHub
 

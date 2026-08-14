@@ -92,7 +92,7 @@ The first run takes a while; after that they are reused.
 ### What you need to submit to a cluster
 
 Plover submits each step as a separate scheduler job. Three separate things have to be in
-place, and it is worth being explicit about which is which:
+place. We've tried to make Plover as widely-accessible as possible, but we do use a specific HPC infrastructure. We outline below what is required. If you have any questions or concerns, please reach out and ask!
 
 **1. The `plover` conda environment — on the submit node *and* inside every job.**
 
@@ -108,8 +108,7 @@ If your site forbids exporting the environment, activate it inside the job inste
 adding `conda activate plover` to your profile's jobscript.
 
 **2. Your scheduler's own commands.** `qsub`/`qdel` for PBS, `sbatch`/`scancel` for SLURM.
-These come from the cluster, not from conda — if they are not on your `PATH` on the submit
-node, talk to your sysadmin rather than trying to install them.
+These come from the cluster, not from conda.
 
 **3. `mamba`, for building the per-rule environments.** All the profiles set
 `conda-frontend: mamba` because the solves are much faster. `mamba` is included in
@@ -117,10 +116,7 @@ node, talk to your sysadmin rather than trying to install them.
 `conda-frontend: conda` in your profile if you would rather not use mamba.
 
 **Only for `profiles/mqsub/`:** that profile additionally needs `snakemake_mqsub`,
-`snakemake_mqstat` and `mqsub` on your `PATH`. These are lab-internal tools from the
-`hpc_scripts` collection — **not** a conda package and not installed by anything above. If
-`which snakemake_mqsub` comes back empty, use `profiles/pbs/` instead, which needs only
-plain `qsub`.
+`snakemake_mqstat` and `mqsub` on your `PATH`. These are lab-internal tools — **not** a conda package and not installed by anything above. If `which snakemake_mqsub` comes back empty, use `profiles/pbs/` instead, which needs only plain `qsub`.
 
 ---
 
@@ -175,7 +171,7 @@ This is a **positive control** — the right answer is known in advance:
 | ----- | ------- | ----------- |
 | Atkinsviridae | 13 | Monophyletic |
 | Fiersviridae | 5 | Monophyletic |
-| Steitzviridae (`BK014065`) | 1 | The outgroup — the only order Timlovirales member, the rest are Norzivirales |
+| Steitzviridae (`BK014065`) | 1 | Should sit apart from both — the only order Timlovirales member, the rest are Norzivirales |
 
 Full lineages for all 19 are in
 [`tests/data/riboviria_taxonomy.tsv`](tests/data/riboviria_taxonomy.tsv), one row per
@@ -205,19 +201,11 @@ genome list is one file per line, each prefixed with `- `.
 | `gene_tree_tool` | `iqtree`, `fasttree`, `auto` | `iqtree` | Which tool builds gene trees. `auto` picks FastTree for alignments over ~0.5 MB and IQ-TREE for the rest. |
 | `homology_search` | `full`, `fast` | `full` | `full` runs all three clustering passes. `fast` runs MMseqs2 only. **Cannot be changed between runs on the same output directory.** |
 | `multi_copy_genes` | `true`, `false` | `true` | Whether to keep gene families where a species has more than one copy. Families with excessive multi-copy rates are filtered out either way. |
-| `outgroup` | genome name | none | A species you expect to be the most distant from the rest. Strongly recommended — it improves rooting and overall accuracy. See [naming](#outgroup-names). |
 | `use_gpus` | `true`, `false` | `false` | Run the Foldseek structure search on GPUs. No effect under `homology_search: fast`. Only set this if GPUs are actually available. |
-| `max_chunks` | positive integer | `100` | How many parallel jobs to split each chunked step into. Values above 4000 will warn — very high values slow the DAG build and can bottleneck cluster submission. |
+| `max_chunks` | positive integer | `100` | How many parallel jobs to split each chunked step into. Values above 4000 will warn — very high values slow the DAG build and can bottleneck cluster submission. I find 800 chunks works very well for large sets. |
 | `max_cpus` | positive integer | `32` | Ceiling on threads any single rule will request. |
 | `max_mem` | positive integer (GB) | `1000` | Ceiling on memory any single rule will request. |
 | `mpi_launcher` | string | `mpiexec -np` | How to launch the SpeciesRax MPI job. The thread count is appended, giving `mpiexec -np 32 generax ...`. Set to `srun -n` on SLURM sites with tight MPI integration, or `""` to run with no launcher. |
-
-### Outgroup names
-
-Plover names each organism after the basename of its input file, cut at the first `.`,
-with underscores removed. So `path/to/organism_A.1.fasta` becomes `organismA`, and
-`tests/data/riboviria/BK014065.fna` becomes `BK014065`. Use that form when setting
-`outgroup` — these are also the names that appear in the final trees.
 
 ---
 
@@ -416,7 +404,7 @@ Then run normally again.
 clustering results are not compatible. Either revert the setting or start in a fresh
 `output_directory`.
 
-Changing `gene_tree_tool`, `multi_copy_genes`, `organism_group` or `outgroup` mid-run produces a warning rather than an error, but the results will be a mixture of both
+Changing `gene_tree_tool`, `multi_copy_genes` or `organism_group` mid-run produces a warning rather than an error, but the results will be a mixture of both
 settings. Starting fresh is safer.
 
 ---

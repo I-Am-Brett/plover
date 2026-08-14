@@ -109,34 +109,6 @@ else:
     raise ValueError("max_chunks must be a positive integer")
     exit(1)
 
-# outgroup
-outgroup = config.get('outgroup', "N/A")  # Default: False
-if outgroup != "N/A":
-    if not isinstance(outgroup, str):
-        raise ValueError("outgroup must be a string")
-        exit(1)
-    outgroup = config['outgroup']
-    # Compare against organism names, not file paths. Plover names each organism after the
-    # basename of its input file, cut at the first '.', with underscores removed - the same
-    # rule rename_proteomes.py applies, so these are the names that appear in the trees.
-    organism_names = [
-        os.path.basename(n).split('.')[0].replace('_', '') for n in nucleotides
-    ]
-    if outgroup not in organism_names:
-        raise ValueError(
-            f"Outgroup '{outgroup}' not found among the input organisms. "
-            f"Organisms are named after their input file's basename up to the first '.', "
-            f"with underscores removed."
-        )
-        exit(1)
-    outgroup_cmd = f"--outgroup {outgroup}"
-else:
-    warnings.warn(
-        "No outgroup provided. It is highly recommended to provide an outgroup to not "
-        "only help with rooting the tree, but also improve the overall accuracy of the tree."
-    )
-    outgroup_cmd = ""
-
 if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt')):
     # Read it and see if it matches the current config.
     with open(os.path.join(output_directory, 'plover_metadata', 'config.txt'), 'r') as f:
@@ -177,13 +149,6 @@ if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt'
                         f"`organism_group` has changed from '{stored}' to '{organism_group}'. "
                         "Please verify that this is intended."
                     )
-            elif line.startswith("outgroup:"):
-                stored = line.split(":")[1].strip()
-                if stored != outgroup:
-                    warnings.warn(
-                        f"`outgroup` has changed from '{stored}' to '{outgroup}'. "
-                        "Please verify that this is intended."
-                    )
 else:
     os.makedirs(os.path.join(output_directory, 'plover_metadata'), exist_ok=True)
     with open(os.path.join(output_directory, 'plover_metadata', 'config.txt'), 'w') as f:
@@ -194,7 +159,6 @@ else:
         f.write(f"homology_search: {homology_search}\n")
         f.write(f"multi_copy_genes: {multi_copy_genes}\n")
         f.write(f"organism_group: {organism_group}\n")
-        f.write(f"outgroup: {outgroup}\n")
 
  # Print the config variables
 print("\n─────────────────")
@@ -210,7 +174,6 @@ print(f"min_genes            : {min_genes}")
 print(f"multi_copy_genes     : {multi_copy_genes}")
 print(f"nucleotides          : {len(nucleotides)} nucleotides provided")
 print(f"organism_group       : {organism_group}")
-print(f"outgroup             : {outgroup}")
 print(f"output_directory     : {output_directory}") 
 
 

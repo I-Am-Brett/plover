@@ -31,11 +31,11 @@ making Plover installable and runnable by someone other than its author.
   be changed to `srun -n` or removed entirely.
 - Bundled test case: 19 Riboviria genomes in `tests/data/riboviria/`, full ICTV lineages in
   `tests/data/riboviria_taxonomy.tsv`, and a runnable `tests/riboviria_test.yaml`. It is a
-  positive control — Atkinsviridae and Fiersviridae should each be monophyletic with
-  `BK014065` as the outgroup.
+  positive control — Atkinsviridae and Fiersviridae should each be monophyletic, with
+  `BK014065` sitting apart from both.
 - Environment files for every workflow step. Previously most rules named a conda
   environment that existed only on the author's machine.
-- `plover --version`, `CITATION.cff`, this changelog, and a CI dry-run check.
+- `plover --version`, `CITATION.cff` and this changelog.
 
 ### Changed
 
@@ -61,8 +61,6 @@ making Plover installable and runnable by someone other than its author.
   their defaults.
 - `min_genes: all` was accepted by the config validator and then rejected by argparse.
   It now works, and non-positive values are rejected rather than silently accepted.
-- Outgroup validation compared the outgroup against input *file paths*, so the documented
-  organism-name form could never match.
 
 ### Removed
 
@@ -72,5 +70,7 @@ making Plover installable and runnable by someone other than its author.
 - EMPATHI integration, DISCO and LRM tooling, `simulations/`, and the `hosts`, `markers`
   and `gene_prediction_tool` config options.
 - ORFfinder, including its setup download.
+- The `outgroup` config option. It was only ever recorded and warned about — nothing in
+  the workflow consumed it, and the command it built was never used.
 - 18 `bin/` scripts no rule invoked, 10 unused environment files, and the `configs/`
   directory of run configs pointing at the author's filesystem.
