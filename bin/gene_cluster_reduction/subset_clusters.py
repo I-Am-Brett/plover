@@ -63,14 +63,7 @@ def make_initial_matrix(gene_dataframe, fasta_files, multi_copy):
             del gene_dict[gene]
         logging.info(f"Removed {len(multi_copy_genes)} multi-copy genes from the matrix")
     
-    # In the gene_dict, delete any genes that have 6 * total number of species, genes. (I.e.: if there are 100 species, delete any gene family that has 600 or more genes)
-    total_species = len(species_set)
-    to_remove = []
-    for gene_family, count in gene_count.items():
-        if count >= (6 * total_species):
-            to_remove.append(gene_family)
-    for gene_family in to_remove:
-        del gene_dict[gene_family]
+
 
     # Delete any gene families with 3 or fewer genes
     to_remove = []

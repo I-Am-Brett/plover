@@ -119,7 +119,8 @@ if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt'
         lines = f.readlines()
         for line in lines:
             if line.startswith("min_genes:"):
-                stored = int(line.split(":")[1].strip())
+                stored_value = line.split(":", 1)[1].strip()
+                stored = stored_value if stored_value == "all" else int(stored_value)
                 if stored != min_genes:
                     warnings.warn(
                         f"`min_genes` has changed from its original value ({stored}) to {min_genes}. "

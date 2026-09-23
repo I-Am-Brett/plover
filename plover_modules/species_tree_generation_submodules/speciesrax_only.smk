@@ -28,15 +28,15 @@ rule ony_speciesrax_prepare_gene_trees:
         gene_tree_names = [name.split('.')[0] for name in gene_tree_names]
         
         # Map the gene tree names to their corresponding paths
-        # gene tree paths are in the format: {params.gene_trees_dir}/{first 2 characters of gene tree name}/{3rd and 4th characters of gene tree name}/{gene tree name}.contree where genes that are not enough characters are in the format: {params.gene_trees_dir}/{gene tree name}.contree or {params.gene_trees_dir}/{first 2 characters of gene tree name}/{gene tree name}.contree
+        # gene tree paths are in the format: {params.gene_trees_dir}/{first 2 characters of gene tree name}/{3rd and 4th characters of gene tree name}/{gene tree name}.treefile where genes that are not enough characters are in the format: {params.gene_trees_dir}/{gene tree name}.contree or {params.gene_trees_dir}/{first 2 characters of gene tree name}/{gene tree name}.contree
         gene_tree_paths = []
         for gene_tree_name in gene_tree_names:
             if len(gene_tree_name) >= 4:
-                path = f"{params.gene_trees_dir_full}/{gene_tree_name[:2]}/{gene_tree_name[2:4]}/{gene_tree_name}.contree"
+                path = f"{params.gene_trees_dir_full}/{gene_tree_name[:2]}/{gene_tree_name[2:4]}/{gene_tree_name}.treefile"
             elif len(gene_tree_name) == 2 or len(gene_tree_name) == 3:
-                path = f"{params.gene_trees_dir_full}/{gene_tree_name[:2]}/{gene_tree_name}.contree"
+                path = f"{params.gene_trees_dir_full}/{gene_tree_name[:2]}/{gene_tree_name}.treefile"
             elif len(gene_tree_name) == 1:
-                path = f"{params.gene_trees_dir_full}/{gene_tree_name}.contree"
+                path = f"{params.gene_trees_dir_full}/{gene_tree_name}.treefile"
             gene_tree_paths.append(path)
         
         with open(output.speciesrax_families, 'w') as f:
