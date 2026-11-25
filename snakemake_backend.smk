@@ -69,6 +69,25 @@ if homology_search not in ['fast', 'full']:
     raise ValueError("homology_search must be 'fast' or 'full'")
     exit(1)
 
+# aligner
+# famsa: FAMSA on the whole proteins, then BMGE. bratt: BRATT aligns only the domain a cluster's
+# genes share, using the HMMs and HMMER hits from homology detection, so it needs
+# homology_search: full.
+aligner = config.get('aligner', 'famsa')
+if aligner not in ['famsa', 'bratt']:
+    raise ValueError("aligner must be 'famsa' or 'bratt'")
+    exit(1)
+if aligner == 'bratt' and homology_search != 'full':
+    raise ValueError("aligner: bratt needs homology_search: full (it uses the HMMs that only the full search builds)")
+    exit(1)
+
+# bratt_max_short_residues
+# BRATT removes genes left with this many residues or fewer after trimming (0 keeps every gene).
+bratt_max_short_residues = config.get('bratt_max_short_residues', 5)
+if not isinstance(bratt_max_short_residues, int) or isinstance(bratt_max_short_residues, bool) or bratt_max_short_residues < 0:
+    raise ValueError("bratt_max_short_residues must be a non-negative integer")
+    exit(1)
+
 # multi_copy_genes
 multi_copy_genes = config.get('multi_copy_genes', True) 
 if not isinstance(multi_copy_genes, bool):
@@ -133,6 +152,13 @@ if os.path.exists(os.path.join(output_directory, 'plover_metadata', 'config.txt'
                         f"`gene_tree_tool` has changed from '{stored}' to '{gene_tree_tool}'. "
                         "Please verify that this is intended."
                     )
+            elif line.startswith("aligner:"):
+                stored = line.split(":")[1].strip()
+                if stored != aligner:
+                    warnings.warn(
+                        f"`aligner` has changed from '{stored}' to '{aligner}'. "
+                        "Please verify that this is intended."
+                    )
             elif line.startswith("homology_search:"):
                 stored = line.split(":")[1].strip()
                 if stored != homology_search:
@@ -161,6 +187,7 @@ else:
         f.write(f"nucleotides: {os.path.join(output_directory, 'nucleotide_list.txt')}\n")
         f.write(f"min_genes: {min_genes}\n")
         f.write(f"gene_tree_tool: {gene_tree_tool}\n")
+        f.write(f"aligner: {aligner}\n")
         f.write(f"homology_search: {homology_search}\n")
         f.write(f"multi_copy_genes: {multi_copy_genes}\n")
         f.write(f"organism_group: {organism_group}\n")
@@ -169,6 +196,7 @@ else:
 print("\n─────────────────")
 print("Config variables")
 print("─────────────────\n")
+print(f"aligner              : {aligner}")
 print(f"gene_tree_tool       : {gene_tree_tool}")
 print(f"gpus                 : {use_gpus}")
 print(f"homology_search      : {homology_search}")

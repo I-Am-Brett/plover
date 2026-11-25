@@ -1,0 +1,12 @@
+name: bratt
+channels:
+  - conda-forge
+  - bioconda
+dependencies:
+  - python=3.11
+  - numpy=2.2
+  - hmmer=3.4
+  - famsa=2.4.1
+  - mmseqs2=14.7e284
+  - bmge=1.12
+  - openjdk

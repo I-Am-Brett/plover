@@ -131,10 +131,131 @@ rule trim_gene_family_alignments:
         '
         """
 
+# aligner: bratt
+# BRATT (https://github.com/I-Am-Brett/BRATT, scripts copied from commit c2ecec4; keep them identical)
+# aligns only the domain a cluster's genes share: hmmalign to the clustering's subfamily HMMs, placed
+# by the HMMER hits between subfamilies that homology detection already computed. Then BMGE -h 0.8
+# -g 0.8 (0.95 if 0.8 keeps nothing) and genes left with <= bratt_max_short_residues residues
+# removed. Genes outside the cluster's main domain family are not in its alignment. It writes
+# 7_alignment_trimming/<nested id>.bmge, so predict_gene_trees is the same for both aligners.
+# A cluster BRATT cannot align (no domain family, BMGE keeps nothing, no genes left) goes through
+# the FAMSA -> BMGE route above instead; those ids are listed in 6_alignments/bratt_fallback/.
+bratt_scripts = f'{snakemake_dir}/gene_tree_prediction/bratt'
+bratt_inputs = f'{output_directory}/6_alignments/bratt_inputs'
+
+rule bratt_prepare_inputs:
+    input:
+        exploded = f'{done_dir}/5_chosen_shared_genes/exploded.done',
+        chosen = f'{output_directory}/4_reduce_gene_families/orthology_clusters_subset',
+    output:
+        order = f'{bratt_inputs}/order.txt',
+    params:
+        clusters = f'{output_directory}/3_final_homolog_clusters.tsv',
+        subfamilies = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv',
+        supercluster_map = f'{output_directory}/2_shared_genes_detection/hmms/supercluster_map.csv',
+        hmmsearch = f'{output_directory}/2_shared_genes_detection/hmms/total_hmmsearch.csv',
+        proteins = f'{output_directory}/1_proteomes.fasta',
+    conda:
+        f"{snakemake_envs}/bratt.yml"
+    threads: 1
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 3, 8000),
+        runtime = 480,
+    log:
+        f'{log_dir}/6_alignments/bratt_prepare_inputs.log'
+    benchmark:
+        f'{benchmarks_dir}/6_alignments/bratt_prepare_inputs.txt'
+    shell:
+        """
+        python {bratt_scripts}/prepare_inputs.py --clusters {params.clusters} --subfamilies {params.subfamilies} \
+            --supercluster-map {params.supercluster_map} --hmmsearch {params.hmmsearch} \
+            --proteins {params.proteins} --subset {input.chosen} --outdir {bratt_inputs}/clusters \
+            --order {output.order} &> {log}
+        """
+
+rule bratt_align_gene_families:
+    input:
+        gene_cluster_reduction_chunk = f"{output_directory}/5_chosen_shared_genes/chunks/" + "chunk_{gene_cluster_reduction_chunk}.txt",
+        order = f'{bratt_inputs}/order.txt',
+    output:
+        done = touch(f'{done_dir}/7_alignment_trimming_bratt/' + '{gene_cluster_reduction_chunk}.done'),
+    conda:
+        f"{snakemake_envs}/bratt.yml"
+    threads: min(2, max_cpus)
+    resources:
+        mem_mb = lambda wildcards, input: get_mem_mb_chunk(wildcards, input, 500, 8000, "gene_cluster_reduction_chunk"),
+        runtime = 2880,
+    params:
+        ids = f'{output_directory}/6_alignments/bratt_chunks/' + 'chunk_{gene_cluster_reduction_chunk}.txt',
+        fallback = f'{output_directory}/6_alignments/bratt_fallback/' + 'chunk_{gene_cluster_reduction_chunk}.txt',
+        hmm_dir = f'{output_directory}/2_shared_genes_detection/hmms/hmms',
+        work = f'{output_directory}/6_alignments/bratt',
+    log:
+        f'{log_dir}/7_alignment_trimming_bratt/' + '{gene_cluster_reduction_chunk}.log'
+    benchmark:
+        f'{benchmarks_dir}/7_alignment_trimming_bratt/' + '{gene_cluster_reduction_chunk}.txt'
+    shell:
+        """
+        # Empty (padded) chunk: nothing to do, mark done and exit.
+        if [[ ! -s {input.gene_cluster_reduction_chunk} ]]; then
+            exit 0
+        fi
+
+        # Cluster ids: the chunk lists the clusters' .faa paths.
+        mkdir -p $(dirname {params.ids}) $(dirname {params.fallback})
+        sed 's#.*/##; s/\\.[^.]*$//' {input.gene_cluster_reduction_chunk} > {params.ids}
+
+        python {bratt_scripts}/align_clusters.py --clusters {params.ids} --inputs {bratt_inputs}/clusters \
+            --hmm-dir {params.hmm_dir} --alignments {params.work} --trimmed {output_directory}/7_alignment_trimming \
+            --trimmed-ext .bmge --max-short-residues {bratt_max_short_residues} --threads {threads} &> {log}
+
+        # Clusters BRATT could not align: FAMSA on the whole proteins, then BMGE as above.
+        : > {params.fallback}
+        while read input_file; do
+            id=$(basename "$input_file" | sed "s/\\.[^.]*$//")
+            if [[ ${{#id}} -lt 2 ]]; then sub=""
+            elif [[ ${{#id}} -lt 4 ]]; then sub="/${{id:0:2}}"
+            else sub="/${{id:0:2}}/${{id:2:2}}"
+            fi
+            output_file="{output_directory}/7_alignment_trimming$sub/$id.bmge"
+            if [[ -s "$output_file" ]]; then
+                continue
+            fi
+            if [[ ! -s "{params.work}$sub/$id/summary.json" ]]; then
+                echo "BRATT left no summary for cluster $id" >> {log}
+                exit 1
+            fi
+            echo "$id" >> {params.fallback}
+            echo "cluster $id: BRATT could not align it ($(grep -o '"status": "[a-z_]*"' {params.work}$sub/$id/summary.json)), FAMSA -> BMGE instead" >> {log}
+            famsa_input_file="{output_directory}/6_alignments$sub/$id.aln"
+            mkdir -p "{output_directory}/6_alignments$sub" "{output_directory}/7_alignment_trimming$sub"
+            if [[ ! -s "$famsa_input_file" ]]; then
+                famsa -t {threads} "$input_file" "$famsa_input_file" >> {log} 2>&1
+            fi
+            for h in 0.6 0.8 0.99 1; do
+                for g in 0.6 0.8 0.99 1; do
+                    bmge -i $famsa_input_file -of $output_file -h $h -g $g -t AA -m BLOSUM62 >> {log} 2>&1 || true
+                    if [[ $(grep -c "^>" $output_file) -eq $(grep -c "^>" $famsa_input_file) ]]; then
+                        break 2
+                    fi
+                    if [[ $h == 1 ]]; then
+                        if [[ $g == 1 ]]; then
+                            cp $famsa_input_file $output_file
+                        fi
+                    fi
+                done
+            done
+        done < {input.gene_cluster_reduction_chunk}
+        """
+
+def alignment_done(wildcards):
+    step = '7_alignment_trimming_bratt' if aligner == 'bratt' else '7_alignment_trimming'
+    return f'{done_dir}/{step}/{wildcards.gene_cluster_reduction_chunk}.done'
+
 rule predict_gene_trees:
     input:
         gene_cluster_reduction_chunk = f'{output_directory}/5_chosen_shared_genes/chunks/chunk_' + '{gene_cluster_reduction_chunk}.txt',
-        done = f'{done_dir}/7_alignment_trimming/'+'{gene_cluster_reduction_chunk}.done',
+        done = alignment_done,
     output:
         touch(f'{done_dir}/8_gene_trees/'+'{gene_cluster_reduction_chunk}.done'),
     conda:
