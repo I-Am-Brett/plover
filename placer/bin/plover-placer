@@ -1,0 +1,18 @@
+#!/bin/bash
+# PloverPlacer: place phage genomes on the Duplodnaviria backbone and call their taxonomy.
+#
+#   plover-placer <genome_list.txt> <out_dir> [cores] [extra snakemake args...]
+#
+# genome_list.txt : one genome FASTA path per line (nucleotides; genes are predicted for you)
+# out_dir         : results land in out_dir/placements_ani.tsv (or placements.tsv)
+# cores           : default 8
+#
+# Runs the Snakemake workflow in placement.smk. Add --use-conda to build the tool environments
+# from envs/, or put prodigal-gv, hmmer, epa-ng and skani on PATH yourself. Any further arguments
+# are passed to snakemake (e.g. --profile pbs, --config ani_screen=false max_chunks=200).
+set -e
+LIST=$1; OUT=$2; CORES=${3:-8}; shift 3 2>/dev/null || true
+[ -z "$OUT" ] && { sed -n '2,14p' "$0" | sed 's/^# \?//'; exit 1; }
+HERE=$(cd "$(dirname "$0")/.." && pwd)
+exec "${SNAKEMAKE:-snakemake}" -s "$HERE/placement.smk" --cores "$CORES" \
+    --config genome_list="$LIST" output_directory="$OUT" "$@"

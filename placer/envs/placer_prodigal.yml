@@ -1,0 +1,4 @@
+name: placer_prodigal
+channels: [conda-forge, bioconda]
+dependencies:
+  - prodigal-gv=2.11.0

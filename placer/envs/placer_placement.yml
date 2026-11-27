@@ -1,0 +1,7 @@
+name: placer_placement
+channels: [conda-forge, bioconda]
+dependencies:
+  - python>=3.9
+  - hmmer=3.4          # hmmsearch, hmmalign, hmmbuild
+  - epa-ng=0.3.8       # places genes in their family tree
+  - skani=0.2.2        # ANI screen against the backbone
