@@ -224,6 +224,14 @@ done_dir = f'{output_directory}/plover_metadata/done'
 log_dir = f'{output_directory}/plover_metadata/logs'
 benchmarks_dir = f'{output_directory}/plover_metadata/benchmarks'
 
+# Exact CPU time and peak memory per command. Snakemake's benchmark: directive gets wall time
+# right, but it samples the process tree (every 0.5 s for 15 s, then every 30 s) and only counts
+# processes alive at a sample, so the many short tools a chunk runs one after another are mostly
+# missed. GNU time reads the kernel's rusage for the command and every descendant it waited for.
+# One line per wrapped command, appended to the rule's .rusage file next to its benchmark file:
+#   wall_s user_s sys_s max_rss_kb exit_status
+timed = "/usr/bin/time -a -f '%e %U %S %M %x' -o"
+
 
 ##########################################
 ##### Scripts that are used in multiple modules #####

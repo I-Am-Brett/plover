@@ -9,6 +9,7 @@ import argparse
 import logging
 import sys
 import os
+import csv
 import polars as pl
 from collections import defaultdict, deque
 import pandas as pd
@@ -17,7 +18,14 @@ from Bio import SeqIO
 
 MIN_HMM_SEQ_SCORE = 10
 MAX_HMM_SEQ_EVALUE = 1e-6
-MIN_RECIPROCAL_COVERAGE = 0.35
+# Raised from 0.35 after the Duplodnaviria run: at 0.35 single-linkage chained 232,595 mmseqs2
+# clusters into one family of 2,229,883 genes (31% of all proteins, 91,542 of 91,715 genomes).
+# Reciprocal coverage is the only effective lever -- seq_score and E-value barely move it. The
+# collapse is a percolation transition, not a gradient: the largest family spans 232,595 /
+# 170,943 / 87,026 / 1 clusters at coverage 0.35 / 0.50 / 0.60 / 0.70. At 0.70 the largest
+# family is a single unmerged mmseqs2 cluster. Cost is species connectivity: disjoint species
+# sets go 3 -> 11 -> 16 at 0.35 / 0.60 / 0.70, against an mmseqs2-only floor of 28.
+MIN_RECIPROCAL_COVERAGE = 0.70
 
 def extract_fasta_subset(proteome_path, gene_ids, output_path):
     with open(proteome_path) as handle:
@@ -267,6 +275,7 @@ if __name__ == '__main__':
         cluster_to_genes = defaultdict(list)
         for row in df_clusters.iter_rows():
             cluster_to_genes[row[0]].append(row[1])
+        del df_clusters
 
         merged_ids = set()
         supercluster_map = defaultdict(list)
@@ -277,83 +286,117 @@ if __name__ == '__main__':
                 supercluster_map[int(sid)].append(cid)
                 merged_ids.add(cid)
 
-        final_clusters = []
+        # --- Streaming HMM refinement -------------------------------------------------
+        # This used to append every parsed hmmsearch hit to a list and build one pandas
+        # DataFrame before filtering. That does not scale: supercluster 0 of the
+        # Duplodnaviria set emits ~82M domtblout rows (~14 GB), which is ~40 GB in the
+        # intermediate list of dicts alone -- before pd.DataFrame doubles the peak -- and
+        # only ~7% of rows survive the score/E-value/coverage filters. It also used
+        # df.apply(..., axis=1) to canonicalise pairs, which builds a Series per row.
+        #
+        # Instead we stream each hmmsearch.txt once: write the per-hit CSV as we go, apply
+        # the filters inline, and retain only the deduplicated cluster-rep pairs that the
+        # single-linkage step below actually consumes. Peak memory is O(surviving pairs).
+        # Filter thresholds, comparison operators, the legacy-tblout coverage override and
+        # the '-consensus' stripping are all unchanged.
+        logging.info("Refining merged superclusters via HMM (streaming)")
 
-        # Include singletons untouched
-        untouched = set(cluster_to_genes.keys()) - merged_ids
-        for cid in untouched:
-            final_clusters.append(set(cluster_to_genes[cid]))
-        print(len(final_clusters))
+        csv_cols = ["target", "query", "seq_E", "seq_score", "tlen", "qlen",
+                    "hmm_from", "hmm_to", "ali_from", "ali_to", "hit_format",
+                    "hmm_coverage", "seq_coverage", "reciprocal_coverage"]
 
-        logging.info("Refining merged superclusters via HMM")
-        hmm_rows = []
+        def _clip01(x):
+            if x < 0.0:
+                return 0.0
+            return 1.0 if x > 1.0 else x
+
+        def _strip_consensus(name):
+            return name[:-10] if name.endswith('-consensus') else name
+
+        # Cluster-rep names are interned to ints so the retained pair set stays compact.
+        rep_id = {}
+
+        def _rep(name):
+            i = rep_id.get(name)
+            if i is None:
+                i = len(rep_id)
+                rep_id[name] = i
+            return i
+
+        pairs = set()
         skipped_lines = 0
-        for sid, mmseqs2_ids in tqdm(supercluster_map.items(), desc="HMM refinement"):
-            hmm_txt = os.path.join(args.output_dir, f"hmms/{sid}/hmmsearch.txt")
-            if not os.path.exists(hmm_txt):
-                logging.warning(f"Missing {hmm_txt}, skipping")
-                continue
+        n_rows = 0
 
-            # Parse HMM search results, handling both new domtblout and legacy tblout formats.
-            with open(hmm_txt, 'r') as f:
-                for line in f:
-                    if line.startswith('#') or not line.strip():
-                        continue
-                    row = parse_hmmsearch_hit(line)
-                    if row is None:
-                        skipped_lines += 1
-                        continue
-                    hmm_rows.append(row)
+        os.makedirs(os.path.dirname(args.output_csv), exist_ok=True)
+        with open(args.output_csv, 'w', newline='') as csv_fh:
+            writer = csv.writer(csv_fh)
+            writer.writerow(csv_cols)
+            for sid, mmseqs2_ids in tqdm(supercluster_map.items(), desc="HMM refinement"):
+                hmm_txt = os.path.join(args.output_dir, f"hmms/{sid}/hmmsearch.txt")
+                if not os.path.exists(hmm_txt):
+                    logging.warning(f"Missing {hmm_txt}, skipping")
+                    continue
+
+                # Parse HMM search results, handling both new domtblout and legacy tblout formats.
+                with open(hmm_txt, 'r') as f:
+                    for line in f:
+                        if line.startswith('#') or not line.strip():
+                            continue
+                        row = parse_hmmsearch_hit(line)
+                        if row is None:
+                            skipped_lines += 1
+                            continue
+                        n_rows += 1
+
+                        if row["hit_format"] == "tblout":
+                            # Legacy hits carry no positional fields; coverage=1.0 preserves
+                            # backward compatibility (same as the old legacy_mask override).
+                            hmm_cov = 1.0
+                            seq_cov = 1.0
+                        else:
+                            hmm_cov = _clip01((row["hmm_to"] - row["hmm_from"] + 1.0) / row["qlen"]) if row["qlen"] else 0.0
+                            seq_cov = _clip01((row["ali_to"] - row["ali_from"] + 1.0) / row["tlen"]) if row["tlen"] else 0.0
+                        recip = hmm_cov if hmm_cov < seq_cov else seq_cov
+
+                        writer.writerow([row["target"], row["query"], row["seq_E"], row["seq_score"],
+                                         row["tlen"], row["qlen"], row["hmm_from"], row["hmm_to"],
+                                         row["ali_from"], row["ali_to"], row["hit_format"],
+                                         hmm_cov, seq_cov, recip])
+
+                        # Filter by score, E-value, and reciprocal coverage (lenient by default).
+                        if not (row["seq_score"] > MIN_HMM_SEQ_SCORE):
+                            continue
+                        if not (row["seq_E"] < MAX_HMM_SEQ_EVALUE):
+                            continue
+                        if not (recip >= MIN_RECIPROCAL_COVERAGE):
+                            continue
+
+                        # Remove '-consensus' from the target and query, and drop self hits.
+                        t = _strip_consensus(row["target"])
+                        q = _strip_consensus(row["query"])
+                        if t == q:
+                            continue
+
+                        # Deduplicate reversed pairs.
+                        a = _rep(t)
+                        b = _rep(q)
+                        pairs.add((a, b) if a < b else (b, a))
 
         if skipped_lines:
             logging.warning(f"Skipped {skipped_lines} malformed HMMER output lines.")
+        logging.info(f"Parsed {n_rows} HMMER hits; retained {len(pairs)} unique cluster-rep pairs")
 
-        df_hmm = pd.DataFrame(hmm_rows)
-        if df_hmm.empty:
-            logging.warning("No parseable HMMER hits found; retaining only singleton/untouched MMseqs2 clusters.")
-            df_hmm = pd.DataFrame(columns=["target", "query", "seq_E", "seq_score", "hmm_coverage", "seq_coverage", "reciprocal_coverage", "hit_format"])
-        else:
-            for col in ["tlen", "qlen", "hmm_from", "hmm_to", "ali_from", "ali_to"]:
-                df_hmm[col] = pd.to_numeric(df_hmm[col], errors="coerce")
-            df_hmm["hmm_coverage"] = ((df_hmm["hmm_to"] - df_hmm["hmm_from"] + 1.0) / df_hmm["qlen"]).clip(lower=0, upper=1)
-            df_hmm["seq_coverage"] = ((df_hmm["ali_to"] - df_hmm["ali_from"] + 1.0) / df_hmm["tlen"]).clip(lower=0, upper=1)
-            legacy_mask = df_hmm["hit_format"] == "tblout"
-            if legacy_mask.any():
-                logging.warning("Detected legacy tblout hits with no positional fields; assigning coverage=1.0 to preserve backward compatibility.")
-                df_hmm.loc[legacy_mask, ["hmm_coverage", "seq_coverage"]] = 1.0
-            df_hmm["reciprocal_coverage"] = df_hmm[["hmm_coverage", "seq_coverage"]].min(axis=1)
-
-        df_hmm.to_csv(args.output_csv, index=False)
-
-        # Remove '-consensus' from the target and query columns
-        df_hmm['target'] = df_hmm['target'].str.replace('-consensus$', '', regex=True)
-        df_hmm['query'] = df_hmm['query'].str.replace('-consensus$', '', regex=True)
-
-        # Save all the target and query IDs to a set
-        all_ids = set(df_hmm['target']).union(set(df_hmm['query']))
-
-        # Filter by score, E-value, and reciprocal coverage (lenient by default).
-        df_hmm = df_hmm[df_hmm['seq_score'] > MIN_HMM_SEQ_SCORE]
-        df_hmm = df_hmm[df_hmm['seq_E'] < MAX_HMM_SEQ_EVALUE]
-        df_hmm = df_hmm[df_hmm['reciprocal_coverage'] >= MIN_RECIPROCAL_COVERAGE]
-
-        # Remove any rows where the target and query are the same
-        df_hmm = df_hmm[df_hmm['target'] != df_hmm['query']]
-
-        # Remove reversed duplicates
-        df_hmm['pair'] = df_hmm.apply(lambda row: tuple(sorted([row['target'], row['query']])), axis=1)
-        df_hmm = df_hmm.drop_duplicates(subset='pair')
-        df_hmm = df_hmm.drop(columns='pair')
-
-       # logging.info(f"\n{df_hmm}\n")
+        rep_name = [None] * len(rep_id)
+        for _name, _i in rep_id.items():
+            rep_name[_i] = _name
 
         # Build adjacency between MMseqs2 cluster reps (not genes)
         adj = defaultdict(set)
-        for _, row in df_hmm.iterrows():
-            a, b = row['query'], row['target']
-            if a != b:
-                adj[a].add(b)
-                adj[b].add(a)
+        for a, b in pairs:
+            na, nb = rep_name[a], rep_name[b]
+            adj[na].add(nb)
+            adj[nb].add(na)
+        del pairs, rep_id, rep_name
 
         # Single-linkage clustering of MMseqs2 cluster IDs
         seen = set()
@@ -385,7 +428,6 @@ if __name__ == '__main__':
             for i, cluster in enumerate(final_clusters):
                 for gene in cluster:
                     out.write(f"{i}\t{gene}\n")
-
     elif args.analysis_type == 'evaluate_deepclust':
         logging.info("Reading MMseqs2 clusters")
         df_clusters = pl.read_csv(args.starting_clusters, separator="\t", has_header=False).rename({"column_1": "cluster", "column_2": "gene"})
