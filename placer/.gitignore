@@ -1,0 +1,15 @@
+# Reference data: ~1.1 GB across 23k files, rebuilt from the backbone rather than versioned.
+# See GOALS.md ("Reference data distribution") -- this needs a download step with checksums.
+data/
+
+# Benchmark working directories and outputs (clade holdouts, density ladder)
+tests/density/work/
+tests/density/queries/
+tests/density/*.tsv
+tests/density/*.log
+
+__pycache__/
+*.pyc
+
+# stale editor backups
+*.pre_constrain

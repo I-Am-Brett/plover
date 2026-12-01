@@ -179,6 +179,8 @@ genome list is one file per line, each prefixed with `- `.
 | Option | Values | Default | Description |
 | ------ | ------ | ------- | ----------- |
 | `gene_tree_tool` | `iqtree`, `fasttree`, `auto` | `iqtree` | Which tool builds gene trees. `auto` picks FastTree for alignments over ~0.5 MB and IQ-TREE for the rest. |
+| `aligner` | `famsa`, `bratt` | `famsa` | How each gene family is aligned. `famsa` aligns whole proteins with FAMSA, then trims with BMGE. `bratt` aligns only the domain the family's genes share ([BRATT](https://github.com/I-Am-Brett/BRATT)). Needs `homology_search: full`. See [below](#aligner). |
+| `bratt_max_short_residues` | integer ≥ 0 | `5` | With `aligner: bratt`, genes left with this many residues or fewer after trimming are removed (`0` keeps every gene). |
 | `homology_search` | `full`, `fast` | `full` | `full` runs all three clustering passes. `fast` runs MMseqs2 only. **Cannot be changed between runs on the same output directory.** |
 | `multi_copy_genes` | `true`, `false` | `true` | Whether to keep gene families where a species has more than one copy. Families with excessive multi-copy rates are filtered out either way. |
 | `use_gpus` | `true`, `false` | `false` | Run the Foldseek structure search on GPUs. No effect under `homology_search: fast`. Only set this if GPUs are actually available. |
@@ -216,6 +218,23 @@ There is no universally right answer — it depends on your organisms.
 IQ-TREE is more accurate and is the default. FastTree is much faster and is the better
 choice for large datasets (>2000 species with well-conserved genes).
 
+### `aligner`
+
+Whole-protein alignments of distantly related genes are mostly gaps. Genes that share only
+one domain end up side by side with long unaligned stretches, and trimming throws most of
+those columns away. BRATT instead aligns every gene to the domain its family shares, with
+`hmmalign` and the subfamily HMMs Plover already built during homology detection. It then
+trims with BMGE (`-h 0.8 -g 0.8`, or `0.95` if `0.8` keeps nothing) and removes genes left
+with almost no sequence.
+
+What changes in the trees:
+
+- **Some genes are left out.** A gene outside the family's main domain, or one left with
+  `bratt_max_short_residues` residues or fewer after trimming, is not in the alignment or
+  the tree. With `famsa`, every gene stays in.
+- **Families BRATT cannot align** fall back to FAMSA → BMGE. They are listed in
+  `6_alignments/bratt_fallback/`.
+
 ### `multi_copy_genes`
 
 Excluding multi-copy genes rarely improves the final species tree, and for viruses it
@@ -238,8 +257,8 @@ Everything lands under your `output_directory`, numbered in pipeline order:
 | `3_final_homolog_clusters.tsv` | Final gene family assignments |
 | `4_reduce_gene_families/` | The gene presence/absence matrix and the pair-coverage selection |
 | `5_chosen_shared_genes/` | The gene families actually taken forward |
-| `6_alignments/` | FAMSA2 alignments |
-| `7_alignment_trimming/` | BMGE-trimmed alignments |
+| `6_alignments/` | FAMSA2 alignments. With `aligner: bratt`: BRATT's inputs (`bratt_inputs/`), untrimmed domain alignments and working files (`bratt/`), and the families that fell back to FAMSA (`bratt_fallback/`) |
+| `7_alignment_trimming/` | Trimmed alignments, one `.bmge` per family (from either aligner) |
 | `8_gene_trees/` | One tree per gene family |
 | `9_gene_trees_clean/` | Validated and compressed gene trees |
 | `10_species_tree_generation/` | SpeciesRax working files, per disjoint set |
@@ -382,7 +401,7 @@ Then run normally again.
 clustering results are not compatible. Either revert the setting or start in a fresh
 `output_directory`.
 
-Changing `gene_tree_tool`, `multi_copy_genes` or `organism_group` mid-run produces a warning rather than an error, but the results will be a mixture of both
+Changing `aligner`, `gene_tree_tool`, `multi_copy_genes` or `organism_group` mid-run produces a warning rather than an error, but the results will be a mixture of both
 settings. Starting fresh is safer.
 
 ---

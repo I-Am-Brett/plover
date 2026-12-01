@@ -6,6 +6,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [Unreleased]
 
+### Added
+
+- `aligner: bratt`: aligns each gene family to the domain its genes share with BRATT,
+  reusing the subfamily HMMs and HMMER hits from homology detection, instead of aligning
+  whole proteins with FAMSA. Needs `homology_search: full`. Families BRATT cannot align fall
+  back to FAMSA → BMGE. `famsa` stays the default.
+- `bratt_max_short_residues` (default 5).
+
 ## [0.1.0]
 
 First release intended for use outside its original machine. The bulk of this work was

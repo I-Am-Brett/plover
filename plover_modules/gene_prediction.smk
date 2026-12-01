@@ -13,15 +13,17 @@ rule make_gene_prediction_chunks:
     params:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',
         gene_prediction_chunks_folder = f'{output_directory}/0_gene_prediction/chunks',
-        nucleotides_list = f'{output_directory}/nucleotide_list.txt'
+        nucleotides_list = f'{output_directory}/nucleotide_list.txt',
+        rusage = f'{benchmarks_dir}/0_make_gene_prediction_chunks.rusage',
     log:
         f'{log_dir}/0_gene_prediction/make_chunks.log'
     benchmark:
         f'{benchmarks_dir}/0_make_gene_prediction_chunks.txt'
     shell:
         """
+        rm -f {params.rusage}
         mkdir -p {params.gene_prediction_folder}
-        python {create_chunks} --input {params.nucleotides_list} --output {params.gene_prediction_chunks_folder} --max-chunks {max_chunks} --type gene_prediction &> {log}
+        {timed} {params.rusage} python {create_chunks} --input {params.nucleotides_list} --output {params.gene_prediction_chunks_folder} --max-chunks {max_chunks} --type gene_prediction &> {log}
         """
 
 # make_chunks.py always emits exactly max_chunks chunk files, so the chunk set is statically
@@ -44,10 +46,12 @@ rule gene_prediction:
         directory(f'{log_dir}/0_gene_prediction/gene_prediction_'+'{gene_prediction_chunk}')
     params:
         gene_prediction_folder = f'{output_directory}/0_gene_prediction',
+        rusage = f'{benchmarks_dir}/0_gene_prediction/'+'{gene_prediction_chunk}.rusage',
     benchmark:
         f'{benchmarks_dir}/0_gene_prediction/'+'{gene_prediction_chunk}.txt'
     shell:
         """
+        rm -f {params.rusage}
         mkdir -p {log}
 
         # Empty (padded) chunk: nothing to do, mark done and exit.
@@ -55,7 +59,7 @@ rule gene_prediction:
             exit 0
         fi
 
-        cat {input.gene_prediction_chunk} | parallel -j1 '
+        cat {input.gene_prediction_chunk} | {timed} {params.rusage} parallel -j1 '
             input_file={{}}
 
             # Strip extension and path
@@ -121,6 +125,7 @@ rule rename_and_concatenate_proteomes:
         done=touch(f'{done_dir}/1_proteomes.fasta.done'),
     params:
         proteome_path = f'{output_directory}/0_gene_prediction/proteomes',
+        rusage = f'{benchmarks_dir}/1_rename_and_concatenate_proteomes.rusage',
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_crawler(wildcards, input, f"{output_directory}/0_gene_prediction/proteomes", ".faa", 50, 4000),
         runtime = 300,
@@ -132,5 +137,6 @@ rule rename_and_concatenate_proteomes:
         f'{benchmarks_dir}/1_rename_and_concatenate_proteomes.txt' 
     shell:
         """
-        {rename_proteomes} --proteome-files {params.proteome_path} > {output.fasta} 2> {log}
+        rm -f {params.rusage}
+        {timed} {params.rusage} {rename_proteomes} --proteome-files {params.proteome_path} > {output.fasta} 2> {log}
         """

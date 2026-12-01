@@ -1,7 +1,9 @@
 reformat_clusters = f'{snakemake_dir}/homology_detection/reformat_plm_clusters.py'
 extract_mmseqs2_cluster = f'{snakemake_dir}/homology_detection/extract_mmseqs2_cluster.py'
 
-checkpoint mmseqs2_orthology_cluster:
+# A plain rule, not a checkpoint: nothing reads checkpoints.mmseqs2_orthology_cluster, and a
+# checkpoint anywhere in the DAG makes Snakemake refuse --immediate-submit.
+rule mmseqs2_orthology_cluster:
     input:
         f'{output_directory}/1_proteomes.fasta'
     output:
@@ -13,6 +15,7 @@ checkpoint mmseqs2_orthology_cluster:
     params:
         output_prefix = f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog',
         mmseqs2_dir = f'{output_directory}/2_shared_genes_detection/mmseqs2',
+        rusage = f'{benchmarks_dir}/2_homology_detection/mmseqs2_orthology_cluster.rusage',
     resources:
         mem_mb =  lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/1_proteomes.fasta', 20, 8000),
         runtime = 480,
@@ -24,8 +27,13 @@ checkpoint mmseqs2_orthology_cluster:
         f'{benchmarks_dir}/2_homology_detection/mmseqs2_orthology_cluster.txt'
     shell:
         """
-        mkdir -p {params.mmseqs2_dir} 
-        mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} /tmp --threads {threads} &> {log}
+        rm -f {params.rusage}
+        mkdir -p {params.mmseqs2_dir}
+        # Temp files go inside this run's output, not the node's /tmp: on this cluster /tmp is a
+        # shared network mount, and MMseqs2 workflows resume from temp files they find there.
+        rm -rf {params.mmseqs2_dir}/tmp
+        {timed} {params.rusage} mmseqs easy-cluster --cluster-mode 1 -c 0.8 {input} {params.output_prefix} {params.mmseqs2_dir}/tmp --threads {threads} &> {log}
+        rm -rf {params.mmseqs2_dir}/tmp
         """
 
 def determine_source_cluster_done(wildcards):
@@ -75,9 +83,11 @@ rule plm_cluster_create_db:
         plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
         prostt5_path = f"{external_tools}/prostt5/weights",
+        rusage = f'{benchmarks_dir}/2_homology_detection/plm_cluster_create_db.rusage',
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 100, 16000),
         gpu = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
+        gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),  # what snakemake_mqsub reads
         runtime = 2880,
     threads: min(2, max_cpus),
     log:
@@ -86,15 +96,16 @@ rule plm_cluster_create_db:
         f'{benchmarks_dir}/2_homology_detection/plm_cluster_create_db.txt'
     shell:
         """
+        rm -f {params.rusage}
         # Make folders
         rm -rf {params.plm_dir}
         mkdir -p {params.seq_db}
 
         # Create sequence database
         if [[ {use_gpus} == "True" ]]; then
-            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --gpu 1 --threads {threads} >> {log}
+            {timed} {params.rusage} foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --gpu 1 --threads {threads} >> {log}
         else
-            foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --threads {threads} >> {log}
+            {timed} {params.rusage} foldseek createdb {input.rep_clusters} {params.seq_db}/db --prostt5-model {params.prostt5_path} --threads {threads} >> {log}
         fi
         echo 'Database created' >> {log}
         """
@@ -110,10 +121,12 @@ rule plm_cluster_create_padded_db:
         plm_dir = f"{output_directory}/2_shared_genes_detection/plm",
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
         padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
+        rusage = f'{benchmarks_dir}/2_homology_detection/plm_cluster_create_padded_db.rusage',
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         runtime = 300,
         gpu = 1 if use_gpus else 0,
+        gpus = 1 if use_gpus else 0,  # what snakemake_mqsub reads
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_padded_db.log'
@@ -121,11 +134,12 @@ rule plm_cluster_create_padded_db:
         f'{benchmarks_dir}/2_homology_detection/plm_cluster_create_padded_db.txt'
     shell:
         """
+        rm -f {params.rusage}
         # Make folders
         mkdir -p {params.padded_seq_db}
 
         # Create padded sequence database
-        foldseek makepaddedseqdb {params.seq_db}/db {params.padded_seq_db}/db_pad >> {log}
+        {timed} {params.rusage} foldseek makepaddedseqdb {params.seq_db}/db {params.padded_seq_db}/db_pad --threads {threads} >> {log}
         echo 'Padded database created' >> {log}
         """
 
@@ -141,9 +155,12 @@ rule plm_cluster_search:
         seq_db = f"{output_directory}/2_shared_genes_detection/plm/db",
         padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
         results_db = f"{output_directory}/2_shared_genes_detection/plm/results_db",
+        tmp_dir = f"{output_directory}/2_shared_genes_detection/plm/tmp",
+        rusage = f'{benchmarks_dir}/2_homology_detection/plm_cluster_search.rusage',
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         gpu = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),
+        gpus = lambda wildcards, input: get_gpu_count(wildcards, input, use_gpus),  # what snakemake_mqsub reads
         runtime = 2880,
     threads: 1,
     log:
@@ -152,15 +169,22 @@ rule plm_cluster_search:
         f'{benchmarks_dir}/2_homology_detection/plm_cluster_search.txt'
     shell:
         """
+        rm -f {params.rusage}
         # Make folders
         mkdir -p {params.results_db}
 
+        # Temp files go inside this run's output. The old fixed /tmp/prostt5_foldseek was shared
+        # by every run on the cluster (/tmp is a network mount here), foldseek keeps its temp
+        # files after a search, and it skips steps whose temp output already exists.
+        rm -rf {params.tmp_dir}
+
         # Run foldseek search
         if [[ {use_gpus} == "True" ]]; then
-            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db /tmp/prostt5_foldseek --gpu {resources.gpu} >> {log}
+            {timed} {params.rusage} foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.tmp_dir} --gpu {resources.gpu} --threads {threads} >> {log}
         else
-            foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db /tmp/prostt5_foldseek >> {log}
+            {timed} {params.rusage} foldseek search {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.tmp_dir} --threads {threads} >> {log}
         fi
+        rm -rf {params.tmp_dir}
         echo 'Search done' >> {log}
         """
 
@@ -176,10 +200,12 @@ rule plm_cluster_conversion:
         padded_seq_db = f"{output_directory}/2_shared_genes_detection/plm/db_pad",
         results_db = f"{output_directory}/2_shared_genes_detection/plm/results_db",
         output_tsv = f"{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv",
+        rusage = f'{benchmarks_dir}/2_homology_detection/plm_cluster_conversion.rusage',
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/mmseqs2/homolog_rep_seq.fasta', 3000, 16000),
         runtime = 180,
         gpu = 1 if use_gpus else 0,
+        gpus = 1 if use_gpus else 0,  # what snakemake_mqsub reads
     threads: 1,
     log:
         f'{log_dir}/2_shared_genes_detection/plm_cluster_convertalis.log'
@@ -187,8 +213,9 @@ rule plm_cluster_conversion:
         f'{benchmarks_dir}/2_homology_detection/plm_cluster_conversion.txt'
     shell:
         """
+        rm -f {params.rusage}
         # Run foldseek convertalis
-        foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} >> {log}
+        {timed} {params.rusage} foldseek convertalis {params.seq_db}/db {params.padded_seq_db}/db_pad {params.results_db}/result_db {params.output_tsv} --threads {threads} >> {log}
         """
 
 rule prepare_plm_clusters:
@@ -206,6 +233,7 @@ rule prepare_plm_clusters:
         analysis_type = "evaluate_plm",
         proteome = f'{output_directory}/1_proteomes.fasta',
         output_dir = f'{output_directory}/2_shared_genes_detection/hmms',
+        rusage = f'{benchmarks_dir}/2_homology_detection/prepare_plm_clusters.rusage',
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 32, 4000),
@@ -216,7 +244,8 @@ rule prepare_plm_clusters:
         f'{benchmarks_dir}/2_homology_detection/prepare_plm_clusters.txt'
     shell:
         """
-        python {reformat_clusters} --input {params.plm_clusters} --species {params.species} --starting-clusters {params.starting_clusters} --output-dir {params.output_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} --proteome {params.proteome} &> {log}
+        rm -f {params.rusage}
+        {timed} {params.rusage} python {reformat_clusters} --input {params.plm_clusters} --species {params.species} --starting-clusters {params.starting_clusters} --output-dir {params.output_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} --proteome {params.proteome} &> {log}
         """
 
 rule evaluate_hmms_to_make:
@@ -237,14 +266,16 @@ rule evaluate_hmms_to_make:
         plm_clusters = f"{output_directory}/2_shared_genes_detection/hmms/supercluster_map.csv",
         hmm_evaluation_folder = f"{output_directory}/2_shared_genes_detection/hmms/chunks/",
         chunk_type = "hmms1",
+        rusage = f'{benchmarks_dir}/2_homology_detection/evaluate_hmms_to_make.rusage',
     log:
         f"{log_dir}/2_shared_genes_detection/hmms/evaluate_hmms_to_make.log"
     benchmark:
         f'{benchmarks_dir}/2_homology_detection/evaluate_hmms_to_make.txt'
     shell:
         """
+        rm -f {params.rusage}
         mkdir -p {params.hmm_evaluation_folder}
-        python {create_chunks} --input {params.plm_clusters} --proteomes {params.proteomes} --mmseqs2 {params.mmseqs2_clusters} --output {params.hmm_evaluation_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
+        {timed} {params.rusage} python {create_chunks} --input {params.plm_clusters} --proteomes {params.proteomes} --mmseqs2 {params.mmseqs2_clusters} --output {params.hmm_evaluation_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
         """
 
 # evaluate_hmms_to_make always emits exactly max_chunks chunk files (chunk_0 .. chunk_{max_chunks-1}),
@@ -268,16 +299,18 @@ rule extract_align_and_hmmbuild:
         proteomes = f"{output_directory}/1_proteomes.fasta",
         mmseqs2_clusters = f"{output_directory}/2_shared_genes_detection/mmseqs2/homolog_cluster.tsv",
         #tr_code = 'tr -d "'" ',
+        rusage = f'{benchmarks_dir}/2_homology_detection/hmms/'+'extract_align_and_hmmbuild_'+'{hmm_chunk}.rusage',
     benchmark:
         f'{benchmarks_dir}/2_homology_detection/hmms/'+'extract_align_and_hmmbuild_'+'{hmm_chunk}.txt'
     shell:
         """
+        rm -f {params.rusage}
         # Empty (padded) chunk: nothing to do, mark done and exit.
         if [[ ! -s {input.chunk_list} ]]; then
             exit 0
         fi
 
-        cat {input.chunk_list} | parallel -j1 '
+        cat {input.chunk_list} | {timed} {params.rusage} parallel -j1 '
 
         # file is in a comma-delimitted format (plm_group,mmseqs2_cluster)
         plm_group=$(basename {{}} | cut -d',' -f1)
@@ -320,13 +353,15 @@ rule assess_new_hmm_chunks:
         hmm_folder = f"{output_directory}/2_shared_genes_detection/hmms/hmms",
         new_hmm_chunks_folder = f"{output_directory}/2_shared_genes_detection/hmms/new_hmm_chunks",
         chunk_type = "hmms2",
+        rusage = f'{benchmarks_dir}/2_homology_detection/assess_new_hmm_chunks.rusage',
     log:
         f"{log_dir}/2_shared_genes_detection/hmms/assess_new_hmm_chunks.log"
     benchmark:
         f'{benchmarks_dir}/2_homology_detection/assess_new_hmm_chunks.txt'
     shell:
         """
-        python {create_chunks} --input {params.hmm_folder} --output {params.new_hmm_chunks_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
+        rm -f {params.rusage}
+        {timed} {params.rusage} python {create_chunks} --input {params.hmm_folder} --output {params.new_hmm_chunks_folder} --max-chunks {max_chunks} --type {params.chunk_type} &> {log}
         """
 
 # assess_new_hmm_chunks always emits exactly max_chunks chunk files (empty-padded when there are
@@ -343,16 +378,19 @@ rule concatenate_and_emit_hmms:
         f"{snakemake_envs}/pythonhmmer.yml"
     resources:
         runtime = 960,
+    params:
+        rusage = f'{benchmarks_dir}/2_homology_detection/hmms/'+'concatenate_and_emit_hmms_'+'{new_hmm_chunk}.rusage',
     benchmark:
         f'{benchmarks_dir}/2_homology_detection/hmms/'+'concatenate_and_emit_hmms_'+'{new_hmm_chunk}.txt'
     shell:
         """
+        rm -f {params.rusage}
         # Empty (padded) chunk: nothing to do, mark done and exit.
         if [[ ! -s {input} ]]; then
             exit 0
         fi
 
-        cat {input} | parallel -j1 '
+        cat {input} | {timed} {params.rusage} parallel -j1 '
         hmm_folder="{{}}/hmmbuilds"
         concatenated_hmm_file="{{}}/concatenated.txt"
         emitted_seqs="{{}}/emitted.txt"
@@ -379,16 +417,19 @@ rule hmmsearch:
         #get_mem_mb_chunk(wildcards, input, multiplier, default, input_name):
         runtime = 960,
     threads: min(4, max_cpus),
+    params:
+        rusage = f'{benchmarks_dir}/2_homology_detection/hmms/'+'hmmsearch_'+'{new_hmm_chunk}.rusage',
     benchmark:
         f'{benchmarks_dir}/2_homology_detection/hmms/'+'hmmsearch_'+'{new_hmm_chunk}.txt'
     shell:
         """
+        rm -f {params.rusage}
         # Empty (padded) chunk: nothing to do, mark done and exit.
         if [[ ! -s {input.chunk_file} ]]; then
             exit 0
         fi
 
-        cat {input.chunk_file} | parallel -j1 '
+        cat {input.chunk_file} | {timed} {params.rusage} parallel -j1 '
 
         concatenated_hmm_file="{{}}/concatenated.txt"
         emitted_seqs="{{}}/emitted.txt"
@@ -415,6 +456,7 @@ rule reformat_clusters:
         hmms_dir = f"{output_directory}/2_shared_genes_detection/hmms/",
         output_csv = f'{output_directory}/2_shared_genes_detection/hmms/total_hmmsearch.csv',
         analysis_type = "evaluate_hmms",
+        rusage = f'{benchmarks_dir}/2_homology_detection/cluster_reformat.rusage',
     threads: 1,
     resources:
         mem_mb = lambda wildcards, input: get_mem_mb_single_file(wildcards, input, f'{output_directory}/2_shared_genes_detection/plm/plm_clusters_unformatted.tsv', 32, 4000),
@@ -425,7 +467,8 @@ rule reformat_clusters:
         f'{benchmarks_dir}/2_homology_detection/cluster_reformat.txt'
     shell:
         """
-        python {reformat_clusters} --starting-clusters {params.starting_clusters} --output-clusters {output.output_clusters} --output-dir {params.hmms_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} &> {log}
+        rm -f {params.rusage}
+        {timed} {params.rusage} python {reformat_clusters} --starting-clusters {params.starting_clusters} --output-clusters {output.output_clusters} --output-dir {params.hmms_dir} --output-csv {params.output_csv} --analysis-type {params.analysis_type} &> {log}
         """
 
 rule symlink_full:

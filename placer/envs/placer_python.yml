@@ -1,0 +1,4 @@
+name: placer_python
+channels: [conda-forge]
+dependencies:
+  - python>=3.9        # no third-party packages: the placer's own code is pure standard library

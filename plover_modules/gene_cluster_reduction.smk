@@ -20,11 +20,13 @@ rule reduce_cluster_count_choosing:
     params:
         cluster_file = f'{output_directory}/3_final_homolog_clusters.tsv',
         min_genes = min_genes,
+        rusage = f'{benchmarks_dir}/4_reduce_gene_families.rusage',
     benchmark:
         f'{benchmarks_dir}/4_reduce_gene_families.txt'
     shell:
         """
-        python {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} 2> {log}
+        rm -f {params.rusage}
+        {timed} {params.rusage} python {subset_clusters} --cluster-file {params.cluster_file} --min-covers {params.min_genes} --output-directory {output_directory} --multi-copy {multi_copy_genes} 2> {log}
         """
 
 rule explode_chosen_genes:
@@ -37,6 +39,7 @@ rule explode_chosen_genes:
     params:
         proteomes = f"{output_directory}/1_proteomes.fasta",
         clusters = f"{output_directory}/3_final_homolog_clusters.tsv",
+        rusage = f'{benchmarks_dir}/5_explode_chosen_genes.rusage',
     conda:
         f"{snakemake_envs}/plover_scripts.yml"
     log:
@@ -48,8 +51,9 @@ rule explode_chosen_genes:
         f'{benchmarks_dir}/5_explode_chosen_genes.txt'
     shell:
         """
+        rm -f {params.rusage}
         mkdir -p {output.cluster_dir}
-        python {explode_chosen_genes} --input {input.chosen_paths} --output {output.cluster_dir} --proteome {params.proteomes} --clusters {params.clusters} &> {log} 
+        {timed} {params.rusage} python {explode_chosen_genes} --input {input.chosen_paths} --output {output.cluster_dir} --proteome {params.proteomes} --clusters {params.clusters} &> {log} 
         """
 
 rule make_gene_cluster_reduction_chunks:
@@ -67,12 +71,14 @@ rule make_gene_cluster_reduction_chunks:
         runtime = 180
     params:
         gene_cluster_reduction_chunks_folder = f"{output_directory}/5_chosen_shared_genes/chunks",
+        rusage = f'{benchmarks_dir}/5_make_gene_cluster_reduction_chunks.rusage',
     log:
         f'{log_dir}/5_chosen_shared_genes/make_chunks.log'
     benchmark:
         f'{benchmarks_dir}/5_make_gene_cluster_reduction_chunks.txt'
     shell:
         """
+        rm -f {params.rusage}
         mkdir -p {params.gene_cluster_reduction_chunks_folder}
-        python {create_chunks} --input {input.clusters_dir} --output {params.gene_cluster_reduction_chunks_folder} --max-chunks {max_chunks} --type gene_cluster_reduction &> {log}
+        {timed} {params.rusage} python {create_chunks} --input {input.clusters_dir} --output {params.gene_cluster_reduction_chunks_folder} --max-chunks {max_chunks} --type gene_cluster_reduction &> {log}
         """
